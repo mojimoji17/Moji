@@ -40,3 +40,21 @@ ENV/
 *.swo
 .DS_Store
 Thumbs.db
+# Rust
+/target/
+**/target/
+Cargo.lock
+
+# Node / Next.js
+node_modules/
+**/node_modules/
+.next/
+**/.next/
+out/
+build/
+.env*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp

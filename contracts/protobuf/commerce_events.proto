@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package commerce.events.v1;
+
+message IntentEvaluatedEvent {
+  string evaluation_id = 1;
+  string need_category = 2;
+  int64 budget_tomans = 3;
+  double top_value_score = 4;
+  string evaluated_at = 5;
+}
+
+message SellerTrustUpdatedEvent {
+  string seller_id = 1;
+  double old_score = 2;
+  double new_score = 3;
+  string tier = 4;
+  string updated_at = 5;
+}
+
+message OutboxMessageEnvelope {
+  string event_id = 1;
+  string event_type = 2;
+  string aggregate_id = 3;
+  bytes payload_json = 4;
+  int64 timestamp_epoch_ms = 5;
+}

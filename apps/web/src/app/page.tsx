@@ -1,0 +1,263 @@
+"use client";
+
+import { useState } from "react";
+import { NeedCategory, SolutionBundle } from "@/lib/types";
+import { evaluateIntent } from "@/lib/api";
+import SolutionCard from "@/components/SolutionCard";
+import {
+  GraduationCap,
+  HeartHandshake,
+  Store,
+  Gift,
+  Baby,
+  Briefcase,
+  Sparkles,
+  SlidersHorizontal,
+  CheckCircle,
+  HelpCircle,
+  TrendingDown,
+  ShieldAlert,
+} from "lucide-react";
+
+const NEEDS: { id: NeedCategory; label: string; icon: any; desc: string; defaultBudget: number }[] = [
+  {
+    id: "StudentStudy",
+    label: "برای دانشجو / تحصیل",
+    icon: GraduationCap,
+    desc: "لپ‌تاپ، تبلت یا ابزار کار با دوام شارژ بالا و بودجه معقول",
+    defaultBudget: 28000000,
+  },
+  {
+    id: "DowryPreparation",
+    label: "برای جهیزیه",
+    icon: HeartHandshake,
+    desc: "پک هماهنگ و با گارانتی معتبر قطعات ضروری بدون واسطه",
+    defaultBudget: 85000000,
+  },
+  {
+    id: "ShopSetup",
+    label: "برای مغازه و فروشگاه",
+    icon: Store,
+    desc: "تجهیزات صندوق، بارکدخوان و سیستم مالی اقتصادی",
+    defaultBudget: 42000000,
+  },
+  {
+    id: "BirthdayGift",
+    label: "برای هدیه تولد",
+    icon: Gift,
+    desc: "بهترین انتخاب ماندگار در محدوده بودجه مشخص شما",
+    defaultBudget: 15000000,
+  },
+  {
+    id: "BabyArrival",
+    label: "برای نوزاد (سیسمونی)",
+    icon: Baby,
+    desc: "لوازم بهداشتی و ایمنی استاندارد با تأییدیه اصالت",
+    defaultBudget: 35000000,
+  },
+  {
+    id: "FreelancerWorkstation",
+    label: "برای کار فریلنسری",
+    icon: Briefcase,
+    desc: "تجهیز محیط کار بهینه، مانیتور و ارگونومی استاندارد",
+    defaultBudget: 55000000,
+  },
+];
+
+export default function HomePage() {
+  const [selectedNeed, setSelectedNeed] = useState<NeedCategory>("StudentStudy");
+  const [budget, setBudget] = useState<number>(28000000);
+  const [contextText, setContextText] = useState<string>("باتری طولانی‌مدت و وزن کم برای حمل روزانه مهم است، دوربین و گرافیک سنگین اولویت ندارد.");
+  const [loading, setLoading] = useState<boolean>(false);
+  const [results, setResults] = useState<{
+    recommended: SolutionBundle;
+    alternative?: SolutionBundle;
+  } | null>(null);
+
+  const handleNeedChange = (need: typeof NEEDS[0]) => {
+    setSelectedNeed(need.id);
+    setBudget(need.defaultBudget);
+  };
+
+  const handleEvaluate = async () => {
+    setLoading(true);
+    try {
+      const res = await evaluateIntent({
+        maxBudgetTomans: budget,
+        primaryNeed: selectedNeed,
+        userContext: contextText,
+      });
+      setResults({
+        recommended: res.recommended_bundles[0],
+        alternative: res.economic_alternative,
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
+      {/* Hero section */}
+      <section className="text-center space-y-4 max-w-3xl mx-auto">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-300">
+          <Sparkles className="w-4 h-4 text-emerald-400" />
+          <span>تغییر الگوی خرید آنلاین ایران از سرچ کالا به تصمیم‌گیری راه‌حل</span>
+        </div>
+        <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white leading-tight">
+          امروز دنبال حل چه نیازی هستی؟
+        </h1>
+        <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+          در پلتفرم Moji، نیازی به جستجو در میان هزاران کالای تکراری نیست. نیاز و بودجه‌تان را مشخص کنید؛ موتور هوشمند بر اساس رفتار واقعی فروشندگان، ثبات قیمت و ضریب اعتماد بهترین بسته راه‌حل را به شما پیشنهاد می‌دهد.
+        </p>
+      </section>
+
+      {/* Need Selection Grid */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-200">
+          <HelpCircle className="w-4 h-4 text-emerald-400" />
+          <span>۱. زمینه و نیاز اصلی خود را مشخص کنید:</span>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          {NEEDS.map((item) => {
+            const Icon = item.icon;
+            const isSelected = selectedNeed === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => handleNeedChange(item)}
+                className={`p-4 rounded-xl text-right transition-all flex flex-col justify-between h-36 ${
+                  isSelected
+                    ? "bg-emerald-950/40 border-2 border-emerald-500 shadow-lg shadow-emerald-500/10 text-white"
+                    : "bg-slate-900/80 border border-slate-800 hover:border-slate-700 text-slate-300"
+                }`}
+              >
+                <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${isSelected ? "bg-emerald-500 text-slate-950 font-bold" : "bg-slate-800 text-slate-400"}`}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold leading-snug">{item.label}</div>
+                  <div className="text-[10px] text-slate-400 mt-1 line-clamp-2">{item.desc}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Budget & Context Engine Panel */}
+      <section className="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-6">
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-200">
+          <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
+          <span>۲. سقف بودجه واقعی و زمینه کاربرد (Context):</span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Budget Tuner */}
+          <div className="space-y-3 bg-slate-950/50 p-5 rounded-xl border border-slate-800/80">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-400">سقف بودجه مدنظر شما:</span>
+              <span className="text-xl font-black text-emerald-400">
+                {new Intl.NumberFormat("fa-IR").format(budget)} تومان
+              </span>
+            </div>
+            <input
+              type="range"
+              min="5000000"
+              max="150000000"
+              step="1000000"
+              value={budget}
+              onChange={(e) => setBudget(Number(e.target.value))}
+              className="w-full accent-emerald-500 cursor-pointer"
+            />
+            <div className="flex justify-between text-[11px] text-slate-500">
+              <span>۵ میلیون تومان</span>
+              <span>۱۵۰ میلیون تومان</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-amber-400 bg-amber-950/30 p-2.5 rounded-lg border border-amber-800/30 mt-3">
+              <TrendingDown className="w-4 h-4 shrink-0" />
+              <span>موتور بودجه نوسان تورمی کالا را محاسبه کرده و پایداری قیمت فروشنده را ملاک قرار می‌دهد.</span>
+            </div>
+          </div>
+
+          {/* Context Input */}
+          <div className="space-y-3 bg-slate-950/50 p-5 rounded-xl border border-slate-800/80">
+            <label className="block text-xs text-slate-400">
+              توضیحات تکمیلی شرایط استفاده (سیستم بر اساس این زمینه تصمیم می‌گیرد، نه نام برند):
+            </label>
+            <textarea
+              rows={3}
+              value={contextText}
+              onChange={(e) => setContextText(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 leading-relaxed"
+              placeholder="مثلاً: باتری مهم است، برای کاربری روزانه می‌خواهم، گارانتی معتبر الزامی است..."
+            />
+          </div>
+        </div>
+
+        <div className="text-center pt-2">
+          <button
+            onClick={handleEvaluate}
+            disabled={loading}
+            className="w-full sm:w-auto px-10 py-4 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-brand-600 text-slate-950 hover:from-emerald-400 hover:to-brand-500 transition shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2 mx-auto"
+          >
+            <Sparkles className="w-5 h-5 text-slate-950" />
+            <span>{loading ? "در حال اجرای الگوریتم Value Scorer و موتور تصمیم..." : "تصمیم‌گیری هوشمند و استخراج بسته راه‌حل"}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Results Section */}
+      {results && (
+        <section className="space-y-6 pt-4 animate-fadeIn">
+          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+            <CheckCircle className="w-5 h-5 text-emerald-400" />
+            <h2 className="text-lg font-bold text-white">راه‌حل‌های استخراج‌شده توسط موتور تصمیم</h2>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+            <SolutionCard bundle={results.recommended} isAlternative={false} />
+            {results.alternative && (
+              <SolutionCard bundle={results.alternative} isAlternative={true} />
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Why Moji OS vs Old Category E-commerce */}
+      <section className="mt-16 p-8 rounded-2xl bg-gradient-to-b from-slate-900 to-navy-950 border border-slate-800">
+        <h3 className="text-xl font-bold text-white text-center mb-8">
+          تفاوت اساسی Commerce OS ایران با فروشگاه‌های سنتی
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="p-5 rounded-xl bg-slate-950/60 border border-red-500/20 space-y-3">
+            <div className="flex items-center gap-2 text-red-400 font-bold text-sm">
+              <ShieldAlert className="w-5 h-5" />
+              <span>مدل سنتی (دیجی‌کالا و سایرین)</span>
+            </div>
+            <ul className="text-xs text-slate-400 space-y-2 leading-relaxed list-disc list-inside">
+              <li>Category → Product: کاربر باید از پیش بداند چه می‌خواهد.</li>
+              <li>سرچ بار سنتی با نمایش هزاران نتیجه گیج‌کننده و کالای ناموجود.</li>
+              <li>سیستم امتیازدهی بر پایه نظرات سطحی و ستاره‌هایی که به‌راحتی دستکاری می‌شوند.</li>
+              <li>نادیده گرفتن نوسان تورمی و عدم پیشنهاد جایگزین اقتصادی.</li>
+            </ul>
+          </div>
+
+          <div className="p-5 rounded-xl bg-slate-950/60 border border-emerald-500/30 space-y-3">
+            <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+              <Sparkles className="w-5 h-5" />
+              <span>پلتفرم تصمیم‌گیری Moji</span>
+            </div>
+            <ul className="text-xs text-slate-300 space-y-2 leading-relaxed list-disc list-inside">
+              <li>Need → Budget → Context → Solution: فروش راه‌حل به جای فروش کالا.</li>
+              <li>Trust Score واقعی مبتنی بر رفتار عملی فروشنده (سرعت ارسال، نرخ مرجوعی، ثبات قیمت).</li>
+              <li>Value Score جامع که کیفیت، اصالت، گارانتی و هزینه کل فرود آمده را ترکیب می‌کند.</li>
+              <li>طراحی بومی برای اقتصاد تورمی و خرید بسته‌ای بدون سردرگمی.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
