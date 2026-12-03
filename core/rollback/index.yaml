@@ -1,0 +1,10 @@
+rollback:
+  - id: RB-001
+    title: "Recorded revert path for agent-executed structural work"
+    kind: rollback
+    description: >
+      Before execution, the change records the exact revert path: the commit range,
+      the migration reversal, and the configuration restore step. The rollback
+      artifact is written by the human author of the specification, never by the
+      agent performing the work.
+    owner: standard maintainer

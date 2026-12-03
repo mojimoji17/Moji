@@ -1,0 +1,6 @@
+dependencies:
+  - name: "PyYAML"
+    ecosystem: "pypi"
+    purpose: "Parsing the canonical core file"
+    registry_verified_on: "2026-12-02"
+    verified_by: platform owner

@@ -1,0 +1,23 @@
+budget:
+  unit: "engineering hours per release"
+  items:
+    - id: B-001
+      name: "Specification upkeep"
+      owner: standard maintainer
+      cadence: "per structural or feature change"
+    - id: B-002
+      name: "Check execution time in CI"
+      owner: platform owner
+      cadence: "per pull request"
+    - id: B-003
+      name: "Drift remediation between core and generated views"
+      owner: standard maintainer
+      cadence: "per pull request"
+    - id: B-004
+      name: "Instruction artifact freshness repair"
+      owner: standard maintainer
+      cadence: "per pull request"
+    - id: B-005
+      name: "Human review time at acceptance"
+      owner: engineering lead
+      cadence: "per pull request"

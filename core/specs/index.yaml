@@ -1,0 +1,12 @@
+specs:
+  - id: SPEC-001
+    title: "Agent boundary contract for structural and feature work"
+    path: "core/specs/SPEC-001.md"
+    status: active
+    owner: standard maintainer
+    describes_intent: >
+      Structural and feature work that an agent may execute must carry a written,
+      frozen intent statement, a fixed acceptance oracle, and a recorded rollback path.
+    implementation_detail: >
+      The intent lives here. Implementation detail lives in the check implementations
+      under checks/, never inside this file.

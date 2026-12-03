@@ -1,0 +1,61 @@
+refs:
+  1:
+    title: "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity"
+    publisher: "METR"
+    date: "2025-07-10"
+    level: E1
+    url: "https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/"
+  2:
+    title: "Late-2025 AI productivity uplift update"
+    publisher: "METR"
+    date: "2026-02-24"
+    level: E1
+    url: "https://metr.org/blog/2026-02-24-uplift-update/"
+  4:
+    title: "Many SWE-bench-Passing PRs Would Not Be Merged into Main"
+    publisher: "METR"
+    date: "2026-03-10"
+    level: E1
+    url: "https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/"
+  17:
+    title: "Balancing AI tensions: Moving from AI adoption to effective SDLC use"
+    publisher: "DORA"
+    date: "2026-03-10"
+    level: E1
+    url: "https://dora.dev/insights/balancing-ai-tensions/"
+  24:
+    title: "We Have a Package for You! A Comprehensive Analysis of Package Hallucinations by Code Generating LLMs"
+    publisher: "USENIX Security"
+    date: "2025"
+    level: E2
+    url: "https://www.usenix.org/conference/usenixsecurity25/presentation/spracklen"
+  25:
+    title: "Debt Behind the AI Boom: A Large-Scale Empirical Study of AI-Generated Code in the Wild"
+    publisher: "arXiv"
+    date: "2026-10-13"
+    level: E2
+    url: "https://arxiv.org/abs/2603.28592"
+  26:
+    title: "Specification-first convergence with an AI coding agent"
+    publisher: "arXiv"
+    date: "2026-07-31"
+    level: E1
+    url: "https://arxiv.org/abs/2608.12440"
+  27:
+    title: "Spec-Driven Development as Prescribed and as Practiced"
+    publisher: "arXiv"
+    date: "2026-09-16"
+    level: E2
+    url: "https://arxiv.org/abs/2608.25202"
+  28:
+    title: "When Instruction Files Go Stale: Documentation Debt and Hidden Cost in Coding Agents"
+    publisher: "arXiv"
+    date: "2026-11-06"
+    level: E1
+    url: "https://arxiv.org/abs/2611.09802"
+  29:
+    title: "Context Rot in AI-Assisted Software Development"
+    publisher: "arXiv"
+    date: "2026-06"
+    level: E2
+    url: "https://arxiv.org/abs/2606.09090"

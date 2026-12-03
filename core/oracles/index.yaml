@@ -1,0 +1,8 @@
+oracles:
+  - id: ORACLE-001
+    title: "Deterministic acceptance oracle for structural and feature work"
+    kind: deterministic
+    description: >
+      A named set of checks that must pass for a change to be accepted. The oracle is
+      fixed before execution, contains no model in its loop, and is registered here.
+    checks: [CHK-001, CHK-002, CHK-003, CHK-004, CHK-005, CHK-006]

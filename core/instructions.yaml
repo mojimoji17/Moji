@@ -1,0 +1,5 @@
+agent_instruction_artifacts:
+  - path: "AGENTS.md"
+    owner: standard maintainer
+  - path: "generated/AGENT_BRIEF.md"
+    owner: standard maintainer

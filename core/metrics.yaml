@@ -1,0 +1,31 @@
+metrics:
+  - id: M-001
+    name: "Defect persistence rate"
+    definition: "Share of issues introduced by a change that are still present ninety days after merge."
+    measurement_point: "merge plus ninety days"
+    stratum: "stratified by AI-authored share of the change"
+    source_fact: F-020
+  - id: M-002
+    name: "Merge acceptance rate"
+    definition: "Share of agent-authored changes accepted by a maintainer rather than by an automated grader."
+    measurement_point: "maintainer decision"
+    stratum: "agent-authored changes only"
+    source_fact: F-022
+  - id: M-003
+    name: "AI code share"
+    definition: "Share of changed lines attributed to AI authorship, recorded as context for every other measure."
+    measurement_point: "per change set"
+    stratum: "whole repository"
+    source_fact: F-020
+  - id: M-004
+    name: "Verification hours"
+    definition: "Hours spent auditing, reviewing and reworking a change, including specification upkeep."
+    measurement_point: "per release"
+    stratum: "per pull request and per release"
+    source_fact: F-017
+  - id: M-005
+    name: "Stale instruction rate"
+    definition: "Share of declared agent instruction artifacts containing a path reference that no longer resolves."
+    measurement_point: "every pull request"
+    stratum: "declared instruction artifacts"
+    source_fact: F-011

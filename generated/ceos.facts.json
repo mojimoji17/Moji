@@ -1,0 +1,966 @@
+{
+  "version": 3,
+  "canonical_source": "core/ceos.core.yaml",
+  "tiers": {
+    "always": {
+      "applies_to": "every change",
+      "requires_spec": false,
+      "requires_oracle": false
+    },
+    "feature": {
+      "applies_to": "new feature work",
+      "requires_spec": true,
+      "requires_oracle": true
+    },
+    "structural": {
+      "applies_to": "architectural or boundary changing work",
+      "requires_spec": true,
+      "requires_oracle": true
+    }
+  },
+  "facts": [
+    {
+      "id": "F-001",
+      "statement": "An agent may execute a change only when that change is specified in writing and frozen before execution begins.",
+      "kind": "policy",
+      "scope": "agent",
+      "tier": "structural",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "A frozen specification was not required for an agent change that later caused a defect.",
+      "enforced_by": [
+        "CHK-011"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": "SPEC-001",
+      "acceptance_oracle": "ORACLE-001",
+      "rollback_artifact": "RB-001",
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-002",
+      "statement": "An agent may execute a change only when the result is verifiable by machine checks against a fixed acceptance oracle.",
+      "kind": "policy",
+      "scope": "agent",
+      "tier": "structural",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "An agent change passed review while its acceptance oracle was absent or altered.",
+      "enforced_by": [
+        "CHK-012"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": "SPEC-001",
+      "acceptance_oracle": "ORACLE-001",
+      "rollback_artifact": "RB-001",
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-003",
+      "statement": "An agent may execute a change only when the change can be reverted by a recorded rollback artifact.",
+      "kind": "policy",
+      "scope": "agent",
+      "tier": "structural",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "An agent change was reverted without a pre-declared rollback artifact.",
+      "enforced_by": [
+        "CHK-013"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": "SPEC-001",
+      "acceptance_oracle": "ORACLE-001",
+      "rollback_artifact": "RB-001",
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-004",
+      "statement": "An agent may not define the acceptance criteria that judge its own output.",
+      "kind": "policy",
+      "scope": "agent",
+      "tier": "feature",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "Self-defined criteria were sufficient to accept an agent change that reviewers rejected.",
+      "enforced_by": [
+        "CHK-012"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": "SPEC-001",
+      "acceptance_oracle": "ORACLE-001",
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-005",
+      "statement": "Every fact in the CEOS core is bound to at least one implemented and deterministic check.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "A fact was promoted into the core with no executable check behind it.",
+      "enforced_by": [
+        "CHK-001"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-006",
+      "statement": "The core file is the only writable source of CEOS rules and every human-facing view is generated from it.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "A rule was edited in a generated view and the generator did not overwrite it.",
+      "enforced_by": [
+        "CHK-006"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-007",
+      "statement": "Divergence between the core and a generated view blocks the merge.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 27
+        }
+      ],
+      "falsifier": "A stale generated view was merged without a blocking failure.",
+      "enforced_by": [
+        "CHK-006"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-008",
+      "statement": "Each fact states one assertion and one falsifier.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "A fact was found to assert more than one independently verifiable claim.",
+      "enforced_by": [
+        "CHK-001",
+        "CHK-003"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-009",
+      "statement": "Every fact whose validity depends on model behaviour carries an expiry review date and an invalidation trigger.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 1
+        }
+      ],
+      "falsifier": "A model-dependent fact stayed active past its review date without reassessment.",
+      "enforced_by": [
+        "CHK-002",
+        "CHK-004"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-010",
+      "statement": "The agent-facing payload is markdown with progressive disclosure and a machine-readable payload sits beside it.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "The agent payload format was found to change what agents see relative to the canonical record.",
+      "enforced_by": [
+        "CHK-017"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-011",
+      "statement": "Agent instruction artifacts are checked for stale path references on every change.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 29
+        },
+        {
+          "level": "E1",
+          "ref": 28
+        }
+      ],
+      "falsifier": "A stale instruction artifact was merged without a freshness failure.",
+      "enforced_by": [
+        "CHK-008"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-012",
+      "statement": "A stale agent instruction artifact is corrected by a human rather than by the agent that discovered it.",
+      "kind": "policy",
+      "scope": "human",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 28
+        }
+      ],
+      "falsifier": "An agent repaired the underlying instruction artifact without human correction.",
+      "enforced_by": [
+        "CHK-007",
+        "CHK-015"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": "standard maintainer",
+      "maintenance_interval": "per pull request"
+    },
+    {
+      "id": "F-013",
+      "statement": "Every check runs deterministically in CI with no model in its loop.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 27
+        }
+      ],
+      "falsifier": "A check required a model judgement or a network call to decide a pass or fail.",
+      "enforced_by": [
+        "CHK-005"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-014",
+      "statement": "A fact records intent and never records implementation detail.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "Implementation detail inside a fact was found to decay faster than the intent it described.",
+      "enforced_by": [
+        "CHK-011"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-015",
+      "statement": "The executable core binds every change at the always tier and binds new and structural work at the feature and structural tiers.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "Specification obligation was applied to trivial changes and abandoned for structural ones.",
+      "enforced_by": [
+        "CHK-010"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-016",
+      "statement": "The core is a shared team artifact rather than per-agent configuration.",
+      "kind": "policy",
+      "scope": "human",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 27
+        }
+      ],
+      "falsifier": "Individual benefit was observed while team benefit stayed absent.",
+      "enforced_by": [
+        "CHK-015"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": "engineering lead",
+      "maintenance_interval": "per quarter"
+    },
+    {
+      "id": "F-017",
+      "statement": "The cost of maintaining the executable core is budgeted explicitly alongside verification time.",
+      "kind": "policy",
+      "scope": "human",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 17
+        },
+        {
+          "level": "E1",
+          "ref": 26
+        }
+      ],
+      "falsifier": "Maintenance cost of the standard appeared without appearing in any budget.",
+      "enforced_by": [
+        "CHK-016"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": "engineering lead",
+      "maintenance_interval": "per release"
+    },
+    {
+      "id": "F-018",
+      "statement": "An external dependency is admitted only after registry verification recorded with a date.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 24
+        }
+      ],
+      "falsifier": "A hallucinated or unverified package entered the dependency set.",
+      "enforced_by": [
+        "CHK-009"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-019",
+      "statement": "A fact whose evidence has expired is suspended rather than assumed to hold.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 1
+        },
+        {
+          "level": "E1",
+          "ref": 2
+        }
+      ],
+      "falsifier": "A superseded fact continued to be cited as current guidance.",
+      "enforced_by": [
+        "CHK-002",
+        "CHK-018"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-020",
+      "statement": "Correctness is measured as defect persistence rather than first-pass pass rate.",
+      "kind": "policy",
+      "scope": "system",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E2",
+          "ref": 25
+        }
+      ],
+      "falsifier": "A change set passed on first run and still carried defects at ninety days.",
+      "enforced_by": [
+        "CHK-014"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": [
+        "M-001"
+      ],
+      "stratum": "all changes",
+      "maintainer": null,
+      "maintenance_interval": null
+    },
+    {
+      "id": "F-021",
+      "statement": "Machine review runs on the author side and human judgement is reserved for acceptance.",
+      "kind": "policy",
+      "scope": "human",
+      "tier": "always",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 17
+        }
+      ],
+      "falsifier": "Reviewer load rose while defect detection at the author side stayed flat.",
+      "enforced_by": [
+        "CHK-015"
+      ],
+      "expiry": {
+        "depends_on_model": true,
+        "review_by": "2027-05-31",
+        "trigger": "model release, agent tool version change, or a movement in a fitness function"
+      },
+      "spec_artifact": null,
+      "acceptance_oracle": null,
+      "rollback_artifact": null,
+      "measures": null,
+      "stratum": null,
+      "maintainer": "engineering lead",
+      "maintenance_interval": "per quarter"
+    },
+    {
+      "id": "F-022",
+      "statement": "A benchmark pass rate is not an acceptance criterion for real-world usefulness.",
+      "kind": "policy",
+      "scope": "agent",
+      "tier": "feature",
+      "evidence": [
+        {
+          "level": "E1",
+          "ref": 4
+        }
+      ],
+      "falsifier": "A change was accepted on a benchmark result and rejected by maintainers.",
+      "enforced_by": [
+        "CHK-014"
+      ],
+      "expiry": {
+        "depends_on_model": false,
+        "review_by": null,
+        "trigger": null
+      },
+      "spec_artifact": "SPEC-001",
+      "acceptance_oracle": "ORACLE-001",
+      "rollback_artifact": null,
+      "measures": [
+        "M-002"
+      ],
+      "stratum": "agent-authored changes",
+      "maintainer": null,
+      "maintenance_interval": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHK-001",
+      "title": "Every fact is bound to at least one implemented check",
+      "kind": "structural",
+      "verifies": [
+        "F-005",
+        "F-008"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_binding",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-002",
+      "title": "Every fact carries evidence with a valid level and a resolvable reference",
+      "kind": "structural",
+      "verifies": [
+        "F-009",
+        "F-019"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_evidence",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-003",
+      "title": "Every fact states one assertion within the atomicity budget",
+      "kind": "structural",
+      "verifies": [
+        "F-008"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_atomicity",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-004",
+      "title": "Model-dependent facts carry an expiry date and an invalidation trigger",
+      "kind": "structural",
+      "verifies": [
+        "F-009"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_expiry",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-005",
+      "title": "Every declared check is implemented, deterministic, and has an owner",
+      "kind": "structural",
+      "verifies": [
+        "F-013"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_registry",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-006",
+      "title": "Generated views are in sync with the core",
+      "kind": "structural",
+      "verifies": [
+        "F-006",
+        "F-007"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_generated_sync",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-007",
+      "title": "Every agent instruction artifact declared in the core exists",
+      "kind": "repo",
+      "verifies": [
+        "F-012"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_instruction_artifacts",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-008",
+      "title": "No agent instruction artifact references a path that does not exist",
+      "kind": "repo",
+      "verifies": [
+        "F-011"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_stale_paths",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-009",
+      "title": "Every declared dependency carries a recent registry verification",
+      "kind": "repo",
+      "verifies": [
+        "F-018"
+      ],
+      "owner": "platform owner",
+      "implementation": "check_dependencies",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-010",
+      "title": "Every fact declares a known tier and tier obligations are consistent",
+      "kind": "structural",
+      "verifies": [
+        "F-015"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_tiers",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-011",
+      "title": "Facts in specification tiers reference an existing specification artifact",
+      "kind": "structural",
+      "verifies": [
+        "F-001",
+        "F-014"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_spec_binding",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-012",
+      "title": "Facts in specification tiers reference an existing acceptance oracle",
+      "kind": "structural",
+      "verifies": [
+        "F-002",
+        "F-004"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_oracle_binding",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-013",
+      "title": "Facts that require reversibility reference an existing rollback artifact",
+      "kind": "structural",
+      "verifies": [
+        "F-003"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_rollback_binding",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-014",
+      "title": "Every measurement fact defines its measurement point and stratum",
+      "kind": "structural",
+      "verifies": [
+        "F-020",
+        "F-022"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_measurement_definitions",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-015",
+      "title": "Facts that depend on human upkeep declare an owner and a maintenance interval",
+      "kind": "structural",
+      "verifies": [
+        "F-012",
+        "F-016",
+        "F-021"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_human_ownership",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-016",
+      "title": "The maintenance cost of the standard itself is enumerated in the budget",
+      "kind": "structural",
+      "verifies": [
+        "F-017"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_budget_enumeration",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-017",
+      "title": "The agent payload and the machine payload are both generated from the core",
+      "kind": "structural",
+      "verifies": [
+        "F-010"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_payload_format",
+      "deterministic": true
+    },
+    {
+      "id": "CHK-018",
+      "title": "No fact is active past its evidence review date",
+      "kind": "structural",
+      "verifies": [
+        "F-019"
+      ],
+      "owner": "standard maintainer",
+      "implementation": "check_suspension",
+      "deterministic": true
+    }
+  ],
+  "metrics": [
+    {
+      "id": "M-001",
+      "name": "Defect persistence rate",
+      "definition": "Share of issues introduced by a change that are still present ninety days after merge.",
+      "measurement_point": "merge plus ninety days",
+      "stratum": "stratified by AI-authored share of the change",
+      "source_fact": "F-020"
+    },
+    {
+      "id": "M-002",
+      "name": "Merge acceptance rate",
+      "definition": "Share of agent-authored changes accepted by a maintainer rather than by an automated grader.",
+      "measurement_point": "maintainer decision",
+      "stratum": "agent-authored changes only",
+      "source_fact": "F-022"
+    },
+    {
+      "id": "M-003",
+      "name": "AI code share",
+      "definition": "Share of changed lines attributed to AI authorship, recorded as context for every other measure.",
+      "measurement_point": "per change set",
+      "stratum": "whole repository",
+      "source_fact": "F-020"
+    },
+    {
+      "id": "M-004",
+      "name": "Verification hours",
+      "definition": "Hours spent auditing, reviewing and reworking a change, including specification upkeep.",
+      "measurement_point": "per release",
+      "stratum": "per pull request and per release",
+      "source_fact": "F-017"
+    },
+    {
+      "id": "M-005",
+      "name": "Stale instruction rate",
+      "definition": "Share of declared agent instruction artifacts containing a path reference that no longer resolves.",
+      "measurement_point": "every pull request",
+      "stratum": "declared instruction artifacts",
+      "source_fact": "F-011"
+    }
+  ],
+  "budget": {
+    "unit": "engineering hours per release",
+    "items": [
+      {
+        "id": "B-001",
+        "name": "Specification upkeep",
+        "owner": "standard maintainer",
+        "cadence": "per structural or feature change"
+      },
+      {
+        "id": "B-002",
+        "name": "Check execution time in CI",
+        "owner": "platform owner",
+        "cadence": "per pull request"
+      },
+      {
+        "id": "B-003",
+        "name": "Drift remediation between core and generated views",
+        "owner": "standard maintainer",
+        "cadence": "per pull request"
+      },
+      {
+        "id": "B-004",
+        "name": "Instruction artifact freshness repair",
+        "owner": "standard maintainer",
+        "cadence": "per pull request"
+      },
+      {
+        "id": "B-005",
+        "name": "Human review time at acceptance",
+        "owner": "engineering lead",
+        "cadence": "per pull request"
+      }
+    ]
+  }
+}
