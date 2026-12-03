@@ -60,3 +60,54 @@ fn test_decision_service_generates_solution_within_budget() {
     assert!(bundle.total_price.amount_in_tomans <= 25_000_000);
     assert!(bundle.value_breakdown.composite_value_score > 80.0);
 }
+
+use commerce_api::domains::compatibility::model::{CompatibilityCheckRequest, CompatibilityStatus};
+use commerce_api::domains::compatibility::service::CompatibilityService;
+use commerce_api::domains::bundle::model::ComposeBundleRequest;
+use commerce_api::domains::bundle::service::BundleService;
+use commerce_api::domains::knowledge::model::GraphTraversalRequest;
+use commerce_api::domains::knowledge::service::KnowledgeService;
+
+#[test]
+fn test_compatibility_evaluation() {
+    let service = CompatibilityService::new();
+    let req = CompatibilityCheckRequest {
+        item_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
+        item_categories: vec!["Laptop".to_string(), "ChargerGaN".to_string()],
+        context_constraints: Some("USB-C 65W PD".to_string()),
+    };
+
+    let report = service.evaluate_compatibility(&req);
+    assert_eq!(report.overall_status, CompatibilityStatus::FullyCompatible);
+    assert!(report.compatibility_score >= 95.0);
+    assert_eq!(report.audit_points.len(), 3);
+}
+
+#[test]
+fn test_bundle_composition_synergy_and_savings() {
+    let service = BundleService::new();
+    let req = ComposeBundleRequest {
+        need_category: NeedCategory::StudentStudy,
+        budget_tomans: 28_000_000,
+        user_context: "دانشجو با اولویت باتری و جابجایی".to_string(),
+    };
+
+    let proposal = service.compose_bundle(&req);
+    assert!(!proposal.items.is_empty());
+    assert!(proposal.synergy.net_savings.amount_in_tomans > 0);
+    assert!(proposal.net_landed_price.amount_in_tomans < proposal.gross_price.amount_in_tomans);
+    assert!(proposal.compatibility_score >= 90.0);
+}
+
+#[test]
+fn test_knowledge_graph_traversal() {
+    let service = KnowledgeService::new();
+    let req = GraphTraversalRequest {
+        need_key: "StudentStudy".to_string(),
+        context_tags: vec!["mobility".to_string(), "long_battery".to_string()],
+    };
+
+    let res = service.traverse(&req);
+    assert!(!res.detected_paths.is_empty());
+    assert_eq!(res.detected_paths[0].required_attributes.len(), 3);
+}

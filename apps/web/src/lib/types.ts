@@ -74,3 +74,48 @@ export const SellerTrustProfileSchema = z.object({
   trust_tier: z.string(),
 });
 export type SellerTrustProfile = z.infer<typeof SellerTrustProfileSchema>;
+
+export const CompatibilityAuditPointSchema = z.object({
+  aspect: z.string(),
+  passed: z.boolean(),
+  description: z.string(),
+});
+export type CompatibilityAuditPoint = z.infer<typeof CompatibilityAuditPointSchema>;
+
+export const CompatibilityReportSchema = z.object({
+  overall_status: z.enum(["FullyCompatible", "RequiresAdapter", "PotentialConflict", "Incompatible"]),
+  compatibility_score: z.number(),
+  audit_points: z.array(CompatibilityAuditPointSchema),
+  synergy_notes: z.array(z.string()),
+});
+export type CompatibilityReport = z.infer<typeof CompatibilityReportSchema>;
+
+export const BundleSynergySchema = z.object({
+  combined_shipping_savings: MoneySchema,
+  bundle_discount: MoneySchema,
+  net_savings: MoneySchema,
+});
+export type BundleSynergy = z.infer<typeof BundleSynergySchema>;
+
+export const BundleProposalSchema = z.object({
+  bundle_id: z.string(),
+  title: z.string(),
+  need_category: NeedCategorySchema,
+  items: z.array(
+    z.object({
+      item_id: z.string(),
+      title: z.string(),
+      role: z.enum(["AnchorProduct", "EssentialAccessory", "ExtendedWarranty", "SetupService"]),
+      seller_id: z.string(),
+      seller_name: z.string(),
+      unit_price: MoneySchema,
+      warranty_provider: z.string(),
+    })
+  ),
+  gross_price: MoneySchema,
+  synergy: BundleSynergySchema,
+  net_landed_price: MoneySchema,
+  composite_value_score: z.number(),
+  compatibility_score: z.number(),
+});
+export type BundleProposal = z.infer<typeof BundleProposalSchema>;

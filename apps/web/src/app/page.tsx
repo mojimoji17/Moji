@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { NeedCategory, SolutionBundle } from "@/lib/types";
-import { evaluateIntent } from "@/lib/api";
+import { BundleProposal, CompatibilityReport, NeedCategory, SolutionBundle } from "@/lib/types";
+import { composeSolutionBundle, evaluateIntent, fetchCompatibilityReport } from "@/lib/api";
 import SolutionCard from "@/components/SolutionCard";
+import BundleCustomizer from "@/components/BundleCustomizer";
 import {
   GraduationCap,
   HeartHandshake,
@@ -72,6 +73,8 @@ export default function HomePage() {
   const [results, setResults] = useState<{
     recommended: SolutionBundle;
     alternative?: SolutionBundle;
+    bundleProposal?: BundleProposal;
+    compatibilityReport?: CompatibilityReport;
   } | null>(null);
 
   const handleNeedChange = (need: typeof NEEDS[0]) => {
@@ -82,14 +85,25 @@ export default function HomePage() {
   const handleEvaluate = async () => {
     setLoading(true);
     try {
-      const res = await evaluateIntent({
-        maxBudgetTomans: budget,
-        primaryNeed: selectedNeed,
-        userContext: contextText,
-      });
+      const [res, bundleProp, compatReport] = await Promise.all([
+        evaluateIntent({
+          maxBudgetTomans: budget,
+          primaryNeed: selectedNeed,
+          userContext: contextText,
+        }),
+        composeSolutionBundle({
+          needCategory: selectedNeed,
+          budgetTomans: budget,
+          userContext: contextText,
+        }),
+        fetchCompatibilityReport(["PrimaryDevice", "PowerDelivery", "ErgonomicCarry"]),
+      ]);
+
       setResults({
         recommended: res.recommended_bundles[0],
         alternative: res.economic_alternative,
+        bundleProposal: bundleProp,
+        compatibilityReport: compatReport,
       });
     } finally {
       setLoading(false);
@@ -210,7 +224,7 @@ export default function HomePage() {
 
       {/* Results Section */}
       {results && (
-        <section className="space-y-6 pt-4 animate-fadeIn">
+        <section className="space-y-8 pt-4 animate-fadeIn">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
             <CheckCircle className="w-5 h-5 text-emerald-400" />
             <h2 className="text-lg font-bold text-white">راه‌حل‌های استخراج‌شده توسط موتور تصمیم</h2>
@@ -222,6 +236,22 @@ export default function HomePage() {
               <SolutionCard bundle={results.alternative} isAlternative={true} />
             )}
           </div>
+
+          {/* Detailed Bundle & Compatibility Customizer */}
+          {results.bundleProposal && results.compatibilityReport && (
+            <div className="space-y-4 pt-4">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-base font-bold text-white">
+                  هم‌افزایی اقلام، تطابق فنی و ثبت سفارش با تضمین Outbox
+                </h3>
+              </div>
+              <BundleCustomizer
+                bundle={results.bundleProposal}
+                compatibility={results.compatibilityReport}
+              />
+            </div>
+          )}
         </section>
       )}
 
