@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Commerce OS - Decision Engine API
+  description: Public API for Intent Matching, Value Scoring, and Need-Based Commerce Solutions.
+  version: 1.0.0
+paths:
+  /api/v1/decisions/evaluate:
+    post:
+      summary: Evaluate buyer intent and return tailored solution packages
+      operationId: evaluateDecision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - need
+                - budget_max_toman
+              properties:
+                need:
+                  type: string
+                  example: "دانشجو هستم و لپ‌تاپ برای برنامه‌نویسی نیاز دارم"
+                budget_max_toman:
+                  type: integer
+                  example: 35000000
+                priorities:
+                  type: array
+                  items:
+                    type: string
+                  example: ["battery", "ram"]
+      responses:
+        '200':
+          description: Ranked solution packages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decision_id:
+                    type: string
+                    format: uuid
+                  solutions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                        value_score:
+                          type: number
+                        total_price_toman:
+                          type: integer
+                        seller_trust_score:
+                          type: number
+                        rationale:
+                          type: string
