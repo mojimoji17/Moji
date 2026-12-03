@@ -111,3 +111,60 @@ fn test_knowledge_graph_traversal() {
     assert!(!res.detected_paths.is_empty());
     assert_eq!(res.detected_paths[0].required_attributes.len(), 3);
 }
+
+use commerce_api::domains::ai_orchestrator::model::{NaturalIntentRequest, PriorityLevel};
+use commerce_api::domains::ai_orchestrator::service::AiOrchestratorService;
+use commerce_api::domains::order::model::CreateOrderCommand;
+use commerce_api::domains::order::service::OrderService;
+
+#[test]
+fn test_ai_orchestrator_scenario_intent_extraction() {
+    let service = AiOrchestratorService::new();
+    let prompt = "دانشجو هستم. بودجه ۲۰ میلیون. دوربین مهم نیست. باتری مهم است.";
+    let req = NaturalIntentRequest {
+        raw_prompt: prompt.to_string(),
+        user_hint_category: None,
+    };
+
+    let structured = service.parse_intent(&req);
+
+    assert_eq!(structured.recognized_persona.as_deref(), Some("دانشجو / پژوهشگر دانشگاهی"));
+    assert_eq!(structured.extracted_budget.map(|b| b.amount_in_tomans), Some(20_000_000));
+    
+    // Check positive priority for battery
+    let battery_priority = structured.positive_priorities.iter().find(|p| p.attribute.contains("باتری"));
+    assert!(battery_priority.is_some());
+    assert_eq!(battery_priority.unwrap().importance, PriorityLevel::Critical);
+
+    // Check negative priority for camera
+    let camera_priority = structured.negative_priorities.iter().find(|p| p.attribute.contains("دوربین"));
+    assert!(camera_priority.is_some());
+    assert_eq!(camera_priority.unwrap().importance, PriorityLevel::Unimportant);
+    assert!(camera_priority.unwrap().negated);
+}
+
+#[test]
+fn test_order_creation_with_price_lock_and_idempotency() {
+    let service = OrderService::new();
+    let idempotency_key = format!("IDEM-TEST-{}", Uuid::new_v4());
+
+    let cmd = CreateOrderCommand {
+        solution_bundle_id: Uuid::new_v4(),
+        customer_phone: "09121112233".to_string(),
+        customer_province: "تهران".to_string(),
+        customer_city: "تهران".to_string(),
+        delivery_address: "خیابان ولیعصر، پلاک ۱".to_string(),
+        idempotency_key: idempotency_key.clone(),
+    };
+
+    // First call: order created
+    let res1 = service.place_solution_order(&cmd).expect("Should succeed");
+    assert_eq!(res1.order.idempotency_key, idempotency_key);
+    assert_eq!(res1.outbox_status, "QUEUED_FOR_NATS_JETSTREAM");
+    assert!(res1.order.price_lock.guaranteed_total_tomans > 0);
+
+    // Second call with same idempotency key: returns identical order
+    let res2 = service.place_solution_order(&cmd).expect("Should succeed on replay");
+    assert_eq!(res1.order.id, res2.order.id);
+    assert_eq!(res1.outbox_event_id, res2.outbox_event_id);
+}

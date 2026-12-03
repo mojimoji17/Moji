@@ -5,6 +5,7 @@ mod error;
 mod events;
 mod shared;
 mod telemetry;
+mod workers;
 
 use axum::{
     routing::{get, post},
@@ -16,12 +17,15 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 use tracing::info;
 
+use crate::domains::ai_orchestrator::service::AiOrchestratorService;
 use crate::domains::budget::service::BudgetService;
 use crate::domains::bundle::service::BundleService;
 use crate::domains::compatibility::service::CompatibilityService;
 use crate::domains::decision::service::DecisionService;
 use crate::domains::knowledge::service::KnowledgeService;
+use crate::domains::order::service::OrderService;
 use crate::domains::trust::service::TrustService;
+use crate::workers::{OutboxWorker, OutboxWorkerConfig};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,6 +35,8 @@ pub struct AppState {
     pub bundle_service: Arc<BundleService>,
     pub compatibility_service: Arc<CompatibilityService>,
     pub knowledge_service: Arc<KnowledgeService>,
+    pub ai_orchestrator_service: Arc<AiOrchestratorService>,
+    pub order_service: Arc<OrderService>,
     pub event_bus: events::bus::EventBus,
 }
 
@@ -44,17 +50,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bundle_service = Arc::new(BundleService::new());
     let compatibility_service = Arc::new(CompatibilityService::new());
     let knowledge_service = Arc::new(KnowledgeService::new());
+    let ai_orchestrator_service = Arc::new(AiOrchestratorService::new());
+    let order_service = Arc::new(OrderService::new());
     let event_bus = events::bus::EventBus::new(1024);
 
-    let state = AppState {
+    let _state = Arc::new(AppState {
         decision_service: decision_service.clone(),
         trust_service: trust_service.clone(),
         budget_service: budget_service.clone(),
         bundle_service: bundle_service.clone(),
         compatibility_service: compatibility_service.clone(),
         knowledge_service: knowledge_service.clone(),
+        ai_orchestrator_service: ai_orchestrator_service.clone(),
+        order_service: order_service.clone(),
         event_bus,
-    };
+    });
+
+    // Spawn Transactional Outbox Background Worker on Tokio runtime
+    let outbox_worker = OutboxWorker::new(OutboxWorkerConfig::default());
+    tokio::spawn(async move {
+        outbox_worker.run_loop().await;
+    });
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -70,6 +86,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/bundles/compose", post(domains::bundle::handler::compose_bundle).with_state(bundle_service))
         .route("/api/v1/compatibility/check", post(domains::compatibility::handler::check_compatibility).with_state(compatibility_service))
         .route("/api/v1/knowledge/traverse", post(domains::knowledge::handler::traverse_knowledge).with_state(knowledge_service))
+        .route("/api/v1/ai/parse-intent", post(domains::ai_orchestrator::handler::parse_intent_handler).with_state(ai_orchestrator_service))
+        .route("/api/v1/orders", post(domains::order::handler::place_order_handler).with_state(order_service))
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 

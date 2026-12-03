@@ -5,3 +5,4 @@ pub mod error;
 pub mod events;
 pub mod shared;
 pub mod telemetry;
+pub mod workers;

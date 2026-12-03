@@ -1,0 +1,175 @@
+"use client";
+
+import React, { useState } from "react";
+import { placeSolutionOrder } from "../lib/api";
+import { BundleProposal, OrderCreationResult } from "../lib/types";
+
+interface CheckoutModalProps {
+  bundle: BundleProposal;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
+  const [phone, setPhone] = useState("09123456789");
+  const [province, setProvince] = useState("تهران");
+  const [address, setAddress] = useState("خیابان آزادی، بعد از دانشگاه شریف، پلاک ۱۲");
+  const [submitting, setSubmitting] = useState(false);
+  const [orderResult, setOrderResult] = useState<OrderCreationResult | null>(null);
+
+  if (!isOpen) return null;
+
+  const handlePlaceOrder = async () => {
+    setSubmitting(true);
+    try {
+      const idempotencyKey = `ORD-IDEM-${bundle.bundle_id.slice(0, 8)}-${Date.now()}`;
+      const res = await placeSolutionOrder({
+        solution_bundle_id: bundle.bundle_id,
+        customer_phone: phone,
+        customer_province: province,
+        customer_city: province,
+        delivery_address: address,
+        idempotency_key: idempotencyKey,
+      });
+      setOrderResult(res);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+      <div className="relative w-full max-w-xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-6 text-slate-100 overflow-hidden">
+        {/* Anti-Inflation Banner */}
+        <div className="bg-gradient-to-r from-amber-600/30 via-emerald-600/30 to-indigo-600/30 border border-amber-500/40 rounded-xl p-3 mb-5 flex items-start gap-3">
+          <span className="text-xl">🛡️</span>
+          <div>
+            <h4 className="text-sm font-bold text-amber-300">سپر قفل قیمت تورمی (۳۰ دقیقه تضمین قطعی)</h4>
+            <p className="text-xs text-slate-300 mt-0.5">
+              قیمت نهایی این بسته تا ۳۰ دقیقه آینده فریز شد. هرگونه جهش لحظه‌ای ارز یا افزایش قیمت توسط فروشندگان توسط پلتفرم جذب می‌شود.
+            </p>
+          </div>
+        </div>
+
+        {orderResult ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-center">
+              <span className="text-3xl block mb-2">✅</span>
+              <h3 className="text-base font-bold text-emerald-300 mb-1">سفارش راه‌حل با موفقیت ثبت شد</h3>
+              <p className="text-xs text-slate-300">{orderResult.message}</p>
+            </div>
+
+            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs font-mono">
+              <div className="flex justify-between text-slate-400">
+                <span>شناسه سفارش:</span>
+                <span className="text-indigo-400">{orderResult.order.id}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>کلید یکتایی (Idempotency):</span>
+                <span className="text-slate-300">{orderResult.order.idempotency_key}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>رویداد دامین در Outbox:</span>
+                <span className="text-emerald-400">{orderResult.outbox_event_id}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>وضعیت صف NATS JetStream:</span>
+                <span className="text-emerald-400">{orderResult.outbox_status}</span>
+              </div>
+              <div className="flex justify-between text-slate-400 border-t border-slate-800 pt-2 font-sans font-bold">
+                <span className="text-white">مبلغ نهایی پرداخت:</span>
+                <span className="text-emerald-300 text-sm">
+                  {orderResult.order.total_amount.amount_in_tomans.toLocaleString("fa-IR")} تومان
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-3">
+              <button
+                onClick={onClose}
+                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-colors"
+              >
+                بازگشت به داشبورد تصمیم
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="border-b border-slate-800 pb-3">
+              <h3 className="text-base font-bold text-white mb-1">تأیید و صدور فاکتور نهایی راه‌حل</h3>
+              <p className="text-xs text-slate-400">{bundle.title} — شامل {bundle.items.length} قلم هماهنگ‌شده</p>
+            </div>
+
+            {/* Landed Cost Breakdown */}
+            <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between text-slate-400">
+                <span>جمع قیمت ناخالص فروشندگان:</span>
+                <span>{bundle.gross_price.amount_in_tomans.toLocaleString("fa-IR")} تومان</span>
+              </div>
+              <div className="flex justify-between text-emerald-400">
+                <span>تخفیف هوشمند خرید یکپارچه (Synergy):</span>
+                <span>- {bundle.synergy.bundle_discount.amount_in_tomans.toLocaleString("fa-IR")} تومان</span>
+              </div>
+              <div className="flex justify-between text-emerald-400">
+                <span>صرفه‌جویی تجمیع ارسال مرسوله‌ها:</span>
+                <span>- {bundle.synergy.combined_shipping_savings.amount_in_tomans.toLocaleString("fa-IR")} تومان</span>
+              </div>
+              <div className="flex justify-between text-slate-200 font-bold border-t border-slate-800 pt-2 text-sm">
+                <span>هزینه تمام‌شده واقعی (Landed Cost):</span>
+                <span className="text-emerald-400">
+                  {bundle.net_landed_price.amount_in_tomans.toLocaleString("fa-IR")} تومان
+                </span>
+              </div>
+            </div>
+
+            {/* Form */}
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 mb-1">شماره تماس (جهت اعتبارسنجی و ارسال پیامک):</label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono text-left text-xs focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1">آدرس دقیق تحویل بسته:</label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+              <button
+                onClick={onClose}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-slate-300"
+              >
+                انصراف
+              </button>
+              <button
+                onClick={handlePlaceOrder}
+                disabled={submitting}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30"
+              >
+                {submitting ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>در حال ایجاد سفارش و صف‌بندی Outbox...</span>
+                  </>
+                ) : (
+                  <span>قفل قیمت و تأیید نهایی سفارش ←</span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

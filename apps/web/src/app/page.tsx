@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { BundleProposal, CompatibilityReport, NeedCategory, SolutionBundle } from "@/lib/types";
+import { BundleProposal, CompatibilityReport, NeedCategory, SolutionBundle, StructuredIntent } from "@/lib/types";
 import { composeSolutionBundle, evaluateIntent, fetchCompatibilityReport } from "@/lib/api";
 import SolutionCard from "@/components/SolutionCard";
 import BundleCustomizer from "@/components/BundleCustomizer";
+import { AIIntentInput } from "@/components/AIIntentInput";
+import { CheckoutModal } from "@/components/CheckoutModal";
 import {
   GraduationCap,
   HeartHandshake,
@@ -18,6 +20,7 @@ import {
   HelpCircle,
   TrendingDown,
   ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 
 const NEEDS: { id: NeedCategory; label: string; icon: any; desc: string; defaultBudget: number }[] = [
@@ -67,9 +70,10 @@ const NEEDS: { id: NeedCategory; label: string; icon: any; desc: string; default
 
 export default function HomePage() {
   const [selectedNeed, setSelectedNeed] = useState<NeedCategory>("StudentStudy");
-  const [budget, setBudget] = useState<number>(28000000);
-  const [contextText, setContextText] = useState<string>("باتری طولانی‌مدت و وزن کم برای حمل روزانه مهم است، دوربین و گرافیک سنگین اولویت ندارد.");
+  const [budget, setBudget] = useState<number>(20000000);
+  const [contextText, setContextText] = useState<string>("دانشجو هستم. بودجه ۲۰ میلیون. دوربین مهم نیست. باتری مهم است.");
   const [loading, setLoading] = useState<boolean>(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
   const [results, setResults] = useState<{
     recommended: SolutionBundle;
     alternative?: SolutionBundle;
@@ -82,19 +86,22 @@ export default function HomePage() {
     setBudget(need.defaultBudget);
   };
 
-  const handleEvaluate = async () => {
+  const handleEvaluate = async (overrideBudget?: number, overrideContext?: string) => {
     setLoading(true);
+    const targetBudget = overrideBudget || budget;
+    const targetContext = overrideContext || contextText;
+
     try {
       const [res, bundleProp, compatReport] = await Promise.all([
         evaluateIntent({
-          maxBudgetTomans: budget,
+          maxBudgetTomans: targetBudget,
           primaryNeed: selectedNeed,
-          userContext: contextText,
+          userContext: targetContext,
         }),
         composeSolutionBundle({
           needCategory: selectedNeed,
-          budgetTomans: budget,
-          userContext: contextText,
+          budgetTomans: targetBudget,
+          userContext: targetContext,
         }),
         fetchCompatibilityReport(["PrimaryDevice", "PowerDelivery", "ErgonomicCarry"]),
       ]);
@@ -110,13 +117,27 @@ export default function HomePage() {
     }
   };
 
+  const handleIntentResolved = (intent: StructuredIntent) => {
+    if (intent.extracted_budget) {
+      setBudget(intent.extracted_budget.amount_in_tomans);
+    }
+    const derivedContext = [
+      intent.recognized_persona,
+      ...intent.positive_priorities.map((p) => p.attribute),
+      ...intent.negative_priorities.map((n) => `بدون ${n.attribute}`),
+    ].filter(Boolean).join("، ");
+
+    setContextText(derivedContext);
+    handleEvaluate(intent.extracted_budget?.amount_in_tomans, derivedContext);
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
       {/* Hero section */}
       <section className="text-center space-y-4 max-w-3xl mx-auto">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-300">
           <Sparkles className="w-4 h-4 text-emerald-400" />
-          <span>تغییر الگوی خرید آنلاین ایران از سرچ کالا به تصمیم‌گیری راه‌حل</span>
+          <span>تغییر الگوی تجارت آنلاین ایران: از جستجوی کالا به سیستم تصمیم‌گیری راه‌حل</span>
         </div>
         <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white leading-tight">
           امروز دنبال حل چه نیازی هستی؟
@@ -126,11 +147,16 @@ export default function HomePage() {
         </p>
       </section>
 
+      {/* AI Intent Orchestrator Input Bar */}
+      <section>
+        <AIIntentInput onIntentResolved={handleIntentResolved} isLoading={loading} />
+      </section>
+
       {/* Need Selection Grid */}
       <section className="space-y-4">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-200">
           <HelpCircle className="w-4 h-4 text-emerald-400" />
-          <span>۱. زمینه و نیاز اصلی خود را مشخص کنید:</span>
+          <span>یا از میان سناریوهای رایج انتخاب کنید:</span>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -164,7 +190,7 @@ export default function HomePage() {
       <section className="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-6">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-200">
           <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
-          <span>۲. سقف بودجه واقعی و زمینه کاربرد (Context):</span>
+          <span>تنظیم دستی بودجه و متغیرهای زمینه (Context):</span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -198,7 +224,7 @@ export default function HomePage() {
           {/* Context Input */}
           <div className="space-y-3 bg-slate-950/50 p-5 rounded-xl border border-slate-800/80">
             <label className="block text-xs text-slate-400">
-              توضیحات تکمیلی شرایط استفاده (سیستم بر اساس این زمینه تصمیم می‌گیرد، نه نام برند):
+              شرایط استفاده و اولویت‌ها:
             </label>
             <textarea
               rows={3}
@@ -212,12 +238,12 @@ export default function HomePage() {
 
         <div className="text-center pt-2">
           <button
-            onClick={handleEvaluate}
+            onClick={() => handleEvaluate()}
             disabled={loading}
-            className="w-full sm:w-auto px-10 py-4 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-brand-600 text-slate-950 hover:from-emerald-400 hover:to-brand-500 transition shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2 mx-auto"
+            className="w-full sm:w-auto px-10 py-4 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-indigo-600 text-white hover:from-emerald-400 hover:to-indigo-500 transition shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2 mx-auto disabled:opacity-50"
           >
-            <Sparkles className="w-5 h-5 text-slate-950" />
-            <span>{loading ? "در حال اجرای الگوریتم Value Scorer و موتور تصمیم..." : "تصمیم‌گیری هوشمند و استخراج بسته راه‌حل"}</span>
+            <Sparkles className="w-5 h-5 text-white" />
+            <span>{loading ? "در حال اجرای الگوریتم Value Scorer و موتور تصمیم..." : "استخراج بسته راه‌حل هوشمند"}</span>
           </button>
         </div>
       </section>
@@ -225,9 +251,20 @@ export default function HomePage() {
       {/* Results Section */}
       {results && (
         <section className="space-y-8 pt-4 animate-fadeIn">
-          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-            <CheckCircle className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-lg font-bold text-white">راه‌حل‌های استخراج‌شده توسط موتور تصمیم</h2>
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-lg font-bold text-white">راه‌حل‌های استخراج‌شده توسط موتور تصمیم</h2>
+            </div>
+            {results.bundleProposal && (
+              <button
+                onClick={() => setIsCheckoutOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-emerald-600/30 transition-all"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>قفل قیمت و تأیید فاکتور ۳۰ دقیقه‌ای</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
@@ -240,11 +277,19 @@ export default function HomePage() {
           {/* Detailed Bundle & Compatibility Customizer */}
           {results.bundleProposal && results.compatibilityReport && (
             <div className="space-y-4 pt-4">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">
-                  هم‌افزایی اقلام، تطابق فنی و ثبت سفارش با تضمین Outbox
-                </h3>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
+                  <h3 className="text-base font-bold text-white">
+                    هم‌افزایی اقلام، تطابق فنی و بررسی اجزای بسته
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setIsCheckoutOpen(true)}
+                  className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline"
+                >
+                  ثبت سفارش با تضمین Outbox →
+                </button>
               </div>
               <BundleCustomizer
                 bundle={results.bundleProposal}
@@ -255,8 +300,17 @@ export default function HomePage() {
         </section>
       )}
 
+      {/* Checkout Modal */}
+      {results?.bundleProposal && (
+        <CheckoutModal
+          bundle={results.bundleProposal}
+          isOpen={isCheckoutOpen}
+          onClose={() => setIsCheckoutOpen(false)}
+        />
+      )}
+
       {/* Why Moji OS vs Old Category E-commerce */}
-      <section className="mt-16 p-8 rounded-2xl bg-gradient-to-b from-slate-900 to-navy-950 border border-slate-800">
+      <section className="mt-16 p-8 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800">
         <h3 className="text-xl font-bold text-white text-center mb-8">
           تفاوت اساسی Commerce OS ایران با فروشگاه‌های سنتی
         </h3>

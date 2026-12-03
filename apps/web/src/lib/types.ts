@@ -119,3 +119,56 @@ export const BundleProposalSchema = z.object({
   compatibility_score: z.number(),
 });
 export type BundleProposal = z.infer<typeof BundleProposalSchema>;
+
+// AI Orchestrator Types
+export const ExtractedPrioritySchema = z.object({
+  attribute: z.string(),
+  importance: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNIMPORTANT"]),
+  negated: z.boolean(),
+  rationale: z.string(),
+});
+export type ExtractedPriority = z.infer<typeof ExtractedPrioritySchema>;
+
+export const StructuredIntentSchema = z.object({
+  session_id: z.string(),
+  recognized_persona: z.string().nullable(),
+  primary_need_category: z.string(),
+  extracted_budget: MoneySchema.nullable(),
+  positive_priorities: z.array(ExtractedPrioritySchema),
+  negative_priorities: z.array(ExtractedPrioritySchema),
+  key_context_tags: z.array(z.string()),
+  recommended_search_strategy: z.string(),
+});
+export type StructuredIntent = z.infer<typeof StructuredIntentSchema>;
+
+// Order & Price Lock Types
+export const PriceLockGuaranteeSchema = z.object({
+  locked_at: z.string(),
+  expires_at: z.string(),
+  guaranteed_total_tomans: z.number(),
+  inflation_buffer_absorbed_by_platform_tomans: z.number(),
+  price_freeze_policy: z.string(),
+});
+export type PriceLockGuarantee = z.infer<typeof PriceLockGuaranteeSchema>;
+
+export const OrderSchema = z.object({
+  id: z.string(),
+  solution_bundle_id: z.string(),
+  customer_phone: z.string(),
+  shipping_province: z.string(),
+  total_amount: MoneySchema,
+  status: z.string(),
+  price_lock: PriceLockGuaranteeSchema,
+  idempotency_key: z.string(),
+  created_at: z.string(),
+});
+export type Order = z.infer<typeof OrderSchema>;
+
+export const OrderCreationResultSchema = z.object({
+  order: OrderSchema,
+  outbox_event_id: z.string(),
+  outbox_status: z.string(),
+  payment_url_simulation: z.string(),
+  message: z.string(),
+});
+export type OrderCreationResult = z.infer<typeof OrderCreationResultSchema>;

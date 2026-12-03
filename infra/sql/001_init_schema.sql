@@ -76,3 +76,52 @@ CREATE TABLE IF NOT EXISTS solution_bundles (
     decision_rationale TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- =========================================================================
+-- 4. CATALOG & INVENTORY BOUNDED CONTEXT
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS catalog_products (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    title VARCHAR(255) NOT NULL,
+    category VARCHAR(64) NOT NULL,
+    base_price_tomans BIGINT NOT NULL,
+    specs JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory_snapshots (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    seller_id UUID NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES catalog_products(id) ON DELETE CASCADE,
+    available_quantity INT NOT NULL DEFAULT 0,
+    last_verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_lookup ON inventory_snapshots(product_id, seller_id);
+
+CREATE TABLE IF NOT EXISTS price_history (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    product_id UUID NOT NULL REFERENCES catalog_products(id) ON DELETE CASCADE,
+    recorded_price_tomans BIGINT NOT NULL,
+    inflation_delta_pct NUMERIC(5, 2) NOT NULL DEFAULT 0.0,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_price_history_product_date ON price_history(product_id, recorded_at);
+
+-- =========================================================================
+-- 5. ORDER & CHECKOUT BOUNDED CONTEXT (Idempotent Orders & Price Lock)
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS orders (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    solution_bundle_id UUID NOT NULL,
+    customer_phone VARCHAR(32) NOT NULL,
+    shipping_province VARCHAR(64) NOT NULL,
+    total_amount_tomans BIGINT NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'PRICE_LOCKED',
+    idempotency_key VARCHAR(255) NOT NULL UNIQUE,
+    price_lock_expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON orders(customer_phone);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
