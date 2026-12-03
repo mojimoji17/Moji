@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { BundleProposal, CompatibilityReport, NeedCategory, SolutionBundle, StructuredIntent } from "@/lib/types";
 import { composeSolutionBundle, evaluateIntent, fetchCompatibilityReport } from "@/lib/api";
@@ -21,6 +22,9 @@ import {
   TrendingDown,
   ShieldAlert,
   ShieldCheck,
+  FolderKanban,
+  UploadCloud,
+  ArrowLeft,
 } from "lucide-react";
 
 const NEEDS: { id: NeedCategory; label: string; icon: any; desc: string; defaultBudget: number }[] = [
@@ -308,6 +312,84 @@ export default function HomePage() {
           onClose={() => setIsCheckoutOpen(false)}
         />
       )}
+
+      {/* Phase 2: Project Commerce & Seller Ingestion Showcase */}
+      <section className="p-8 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-950 to-slate-900 border border-slate-800 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-brand-500/10 text-brand-400 border border-brand-500/20 mb-2">
+              <Sparkles className="w-3.5 h-3.5" />
+              توسعه فاز ۲: خرید پروژه‌محور و زیرساخت فروشندگان خرد
+            </div>
+            <h3 className="text-xl font-bold text-white">
+              گذار از خرید مقطعی به پروژه‌های کلان و اتصال بازار اجتماعی
+            </h3>
+          </div>
+          <span className="text-xs text-slate-400">
+            طراحی اختصاصی برای حل معضل تورم و خریدهای چندمرحله‌ای
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <Link
+            href="/projects"
+            className="group p-5 rounded-xl bg-navy-950/60 border border-slate-800 hover:border-brand-500/50 transition space-y-3 flex flex-col justify-between"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="p-2 rounded-lg bg-brand-500/10 text-brand-400 border border-brand-500/20">
+                  <FolderKanban className="w-5 h-5" />
+                </span>
+                <span className="text-xs text-brand-400 group-hover:translate-x-1 transition-transform flex items-center gap-1 font-semibold">
+                  ورود به پنل پروژه‌ها <ArrowLeft className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <h4 className="text-base font-bold text-white group-hover:text-brand-300 transition">
+                پروژه‌های خرید مرحله‌ای (جهیزیه، سیسمونی، تجهیز دفتر)
+              </h4>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                مدیریت جامع اهداف خرید بزرگ همراه با رادار ریسک تورم، هشدار زودهنگام کالاهای حساس به نرخ ارز و شبیه‌ساز اقساط غیرانحصاری.
+              </p>
+            </div>
+            <div className="pt-3 border-t border-slate-800/80 flex items-center gap-3 text-[11px] text-slate-500">
+              <span>مدیریت مرحله‌ای</span>
+              <span>•</span>
+              <span>کاهش ریسک افزایش قیمت</span>
+              <span>•</span>
+              <span>تسهیلات شفاف</span>
+            </div>
+          </Link>
+
+          <Link
+            href="/seller/ingest"
+            className="group p-5 rounded-xl bg-navy-950/60 border border-slate-800 hover:border-purple-500/50 transition space-y-3 flex flex-col justify-between"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="p-2 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                  <UploadCloud className="w-5 h-5" />
+                </span>
+                <span className="text-xs text-purple-400 group-hover:translate-x-1 transition-transform flex items-center gap-1 font-semibold">
+                  آزمایش نرمال‌ساز <ArrowLeft className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <h4 className="text-base font-bold text-white group-hover:text-purple-300 transition">
+                خط لوله نرمال‌سازی فروشندگان اینستاگرام و تلگرام
+              </h4>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                تبدیل خودکار لیست‌های نامنظم متنی، قیمت‌های متغیر، واحدهای ریال/تومان و استعلام موجودی به کاتالوگ ساختاریافته و استاندارد.
+              </p>
+            </div>
+            <div className="pt-3 border-t border-slate-800/80 flex items-center gap-3 text-[11px] text-slate-500">
+              <span>ورودی انعطاف‌پذیر</span>
+              <span>•</span>
+              <span>محاسبه ضریب اعتماد</span>
+              <span>•</span>
+              <span>اتصال به گراف دانش</span>
+            </div>
+          </Link>
+        </div>
+      </section>
 
       {/* Why Moji OS vs Old Category E-commerce */}
       <section className="mt-16 p-8 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800">

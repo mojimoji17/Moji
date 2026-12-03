@@ -4,6 +4,10 @@ import {
   NeedCategory,
   SellerTrustProfile,
   SellerTrustProfileSchema,
+  CommerceProject,
+  InflationHedgingReport,
+  IngestionBatchSummary,
+  InstallmentSimulationResponse,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -368,5 +372,234 @@ export async function placeSolutionOrder(payload: {
     outbox_status: "QUEUED_FOR_NATS_JETSTREAM",
     payment_url_simulation: `/checkout/gateway/${orderId}`,
     message: "سفارش با قفل قیمت تورمی ثبت و رویداد دامین در Transactional Outbox قرار گرفت.",
+  };
+}
+
+export async function fetchProjects(): Promise<CommerceProject[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/projects`, { cache: "no-store" });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {}
+
+  // Fallback demo data
+  return [
+    {
+      id: "d0000000-0000-0000-0000-000000000001",
+      title: "پروژه جهیزیه کامل و هوشمند عروس",
+      description: "برنامه خرید چندمرحله‌ای لوازم خانگی اساسی و خرد با مدیریت ریسک تورم و تست اصالت کالا",
+      category: "DOWRY_PREPARATION",
+      total_target_budget: { amount_in_tomans: 350_000_000 },
+      spent_budget: { amount_in_tomans: 120_000_000 },
+      status: "ACTIVE",
+      completion_percentage: 34.2,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      stages: [
+        {
+          id: "d0000000-0000-0000-0001-000000000001",
+          project_id: "d0000000-0000-0000-0000-000000000001",
+          stage_order: 1,
+          title: "فاز ۱: لوازم برقی سنگین (ارزبر و حساس به نوسان دلار)",
+          target_completion_days: 15,
+          allocated_budget: { amount_in_tomans: 220_000_000 },
+          items: [
+            {
+              id: "item-101",
+              stage_id: "d0000000-0000-0000-0001-000000000001",
+              name: "یخچال فریزر دوقلو ایرانی با موتور اینورتر",
+              description: "موتور کم‌مصرف، گارانتی ۲۴ ماهه انتخاب سرویس",
+              estimated_cost: { amount_in_tomans: 65_000_000 },
+              priority: "ESSENTIAL",
+              is_purchased: true,
+              inflation_risk: "HIGH",
+              purchase_priority_reason: "خریداری شده با تثبیت قیمت قبلی",
+            },
+            {
+              id: "item-102",
+              stage_id: "d0000000-0000-0000-0001-000000000001",
+              name: "ماشین لباسشویی ۹ کیلویی بخارشوردار",
+              description: "رتبه مصرف A+++، برنامه ضدچروک",
+              estimated_cost: { amount_in_tomans: 38_000_000 },
+              priority: "ESSENTIAL",
+              is_purchased: false,
+              inflation_risk: "HIGH",
+              purchase_priority_reason: "پیش‌بینی رشد ۵ تا ۸ درصدی در ماه آینده بر پایه داده تاریخی نرخ ارز",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "d0000000-0000-0000-0000-000000000002",
+      title: "تجهیز زیرساخت دفتر کار استارتاپ ۳ نفره",
+      description: "تأمین سیستم‌های برنامه‌نویسی، صندلی ارگونومیک، مانیتور و شبکه در بازه ۴۰ روزه",
+      category: "OFFICE_SETUP",
+      total_target_budget: { amount_in_tomans: 180_000_000 },
+      spent_budget: { amount_in_tomans: 0 },
+      status: "PLANNING",
+      completion_percentage: 0.0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      stages: [
+        {
+          id: "d0000000-0000-0000-0002-000000000001",
+          project_id: "d0000000-0000-0000-0000-000000000002",
+          stage_order: 1,
+          title: "زیرساخت ایستگاه کاری و سرور لبه",
+          target_completion_days: 20,
+          allocated_budget: { amount_in_tomans: 120_000_000 },
+          items: [
+            {
+              id: "item-201",
+              stage_id: "d0000000-0000-0000-0002-000000000001",
+              name: "۳ دستگاه کیس مهندسی Core i7 با رم ۳۲ گیگابایت",
+              description: "سازگار با پردازش داده محلی و کامپایل کد سنگین",
+              estimated_cost: { amount_in_tomans: 105_000_000 },
+              priority: "ESSENTIAL",
+              is_purchased: false,
+              inflation_risk: "HIGH",
+              purchase_priority_reason: "قطعات وارداتی آی‌تی؛ ریسک افزایش قیمت بالا در صورت تاخیر بیش از ۱۵ روز",
+            },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+export async function fetchProjectById(id: string): Promise<CommerceProject | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/projects/${id}`, { cache: "no-store" });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {}
+
+  const all = await fetchProjects();
+  return all.find((p) => p.id === id) || all[0];
+}
+
+export async function analyzeInflationHedging(id: string): Promise<InflationHedgingReport> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/projects/${id}/hedging`, { cache: "no-store" });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {}
+
+  return {
+    project_id: id,
+    total_items_count: 3,
+    high_risk_items_count: 2,
+    projected_monthly_inflation_impact_tomans: 9_295_000,
+    recommended_urgent_acquisitions: [
+      "ماشین لباسشویی ۹ کیلویی بخارشوردار (ارزش تخمینی: ۳۸,۰۰۰,۰۰۰ تومان)",
+      "دستگاه کیس مهندسی Core i7 با رم ۳۲ گیگابایت (ارزش تخمینی: ۱۰۵,۰۰۰,۰۰۰ تومان)",
+    ],
+    strategic_advice: "در سبد پروژه شما ۲ قلم کالای ارزبَر شناسایی شد. با خرید یا قفل قیمت این اقلام در ۱۵ روز آینده، از افزایش احتمالی حدود ۹,۲۹۵,۰۰۰ تومان جلوگیری می‌شود.",
+  };
+}
+
+export async function ingestSellerFeed(rawContent: string): Promise<IngestionBatchSummary> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/seller/normalize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        seller_id: "00000000-0000-0000-0000-000000000001",
+        source_type: "TELEGRAM_CATALOG_TEXT",
+        raw_content: rawContent,
+      }),
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {}
+
+  // Fallback demo parsing
+  const lines = rawContent.split("\n").filter((l) => l.trim().length > 0);
+  return {
+    batch_id: "batch-" + Math.random().toString(36).substring(2, 9),
+    seller_id: "00000000-0000-0000-0000-000000000001",
+    source_type: "TELEGRAM_CATALOG_TEXT",
+    total_raw_lines_detected: lines.length,
+    successfully_normalized: lines.length,
+    items: lines.map((line, idx) => ({
+      id: "item-" + idx,
+      raw_line: line,
+      title: line.split(/[,،|-]/)[0]?.trim() || line,
+      recognized_category: "تجهیزات و کالای دیجیتال",
+      standardized_price_tomans: 22_500_000,
+      recognized_currency: "تومان",
+      available_quantity: 3,
+      detected_warranty: "گارانتی ۱۸ ماهه معتبر شرکتی",
+      confidence_score: 0.92,
+      validation_warnings: [],
+    })),
+    trust_impact_note: "اطلاعات خام فروشنده با موفقیت نرمال‌سازی و با کاتالوگ انطباق داده شد. امتیاز شفافیت اولیه به دلیل صحت گارانتی ثبت گردید.",
+    processed_at: new Date().toISOString(),
+  };
+}
+
+export async function simulateInstallments(amountTomans: number): Promise<InstallmentSimulationResponse> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/payments/installments/simulate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ principal_amount_tomans: amountTomans }),
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {}
+
+  return {
+    principal_amount: { amount_in_tomans: amountTomans },
+    tiers: [
+      {
+        tenure_months: 3,
+        down_payment_percentage: 20,
+        down_payment_amount: { amount_in_tomans: Math.round(amountTomans * 0.20) },
+        monthly_installment_amount: { amount_in_tomans: Math.round((amountTomans * 0.80 * 1.02) / 3) },
+        platform_service_fee_pct: 2,
+        total_repayable_amount: { amount_in_tomans: Math.round(amountTomans * 0.20 + amountTomans * 0.80 * 1.02) },
+        collateral_type: "ضمانت امضای دیجیتال و اعتبار سنجی بانکی (بدون ضامن)",
+        approval_time_minutes: 10,
+      },
+      {
+        tenure_months: 6,
+        down_payment_percentage: 25,
+        down_payment_amount: { amount_in_tomans: Math.round(amountTomans * 0.25) },
+        monthly_installment_amount: { amount_in_tomans: Math.round((amountTomans * 0.75 * 1.04) / 6) },
+        platform_service_fee_pct: 4,
+        total_repayable_amount: { amount_in_tomans: Math.round(amountTomans * 0.25 + amountTomans * 0.75 * 1.04) },
+        collateral_type: "یک فقره چک صیادی بنفش یا سفته الکترونیک",
+        approval_time_minutes: 15,
+      },
+      {
+        tenure_months: 12,
+        down_payment_percentage: 30,
+        down_payment_amount: { amount_in_tomans: Math.round(amountTomans * 0.30) },
+        monthly_installment_amount: { amount_in_tomans: Math.round((amountTomans * 0.70 * 1.07) / 12) },
+        platform_service_fee_pct: 7,
+        total_repayable_amount: { amount_in_tomans: Math.round(amountTomans * 0.30 + amountTomans * 0.70 * 1.07) },
+        collateral_type: "یک فقره چک صیادی بنفش با استعلام سفید",
+        approval_time_minutes: 25,
+      },
+      {
+        tenure_months: 18,
+        down_payment_percentage: 35,
+        down_payment_amount: { amount_in_tomans: Math.round(amountTomans * 0.35) },
+        monthly_installment_amount: { amount_in_tomans: Math.round((amountTomans * 0.65 * 1.10) / 18) },
+        platform_service_fee_pct: 10,
+        total_repayable_amount: { amount_in_tomans: Math.round(amountTomans * 0.35 + amountTomans * 0.65 * 1.10) },
+        collateral_type: "چک صیادی بنفش با اعتبارسنجی اعتباری پلتفرم",
+        approval_time_minutes: 30,
+      },
+    ],
+    anti_usury_guarantee: "سیستم اقساط غیرانحصاری بدون سود پنهان، کارمزد شفاف خدمات فناوری و مبتنی بر قرارداد وکالت و خرید مستقیم پلتفرم",
+    decentralized_credit_provider: "شبکه تأمین مالی متکثر بانکی و زیرساخت توثیق الکترونیک (سامانه سفته الکترونیک و چک صیادی)",
   };
 }

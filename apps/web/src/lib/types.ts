@@ -172,3 +172,112 @@ export const OrderCreationResultSchema = z.object({
   message: z.string(),
 });
 export type OrderCreationResult = z.infer<typeof OrderCreationResultSchema>;
+
+// Project Commerce Types (Phase 2)
+export const ProjectCategorySchema = z.enum([
+  "DOWRY_PREPARATION",
+  "OFFICE_SETUP",
+  "SHOP_EQUIPMENT",
+  "BABY_NURSERY",
+  "TECH_WORKSTATION",
+  "GENERAL_PROJECT",
+]);
+export type ProjectCategory = z.infer<typeof ProjectCategorySchema>;
+
+export const ProjectItemSchema = z.object({
+  id: z.string(),
+  stage_id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  estimated_cost: MoneySchema,
+  priority: z.enum(["ESSENTIAL", "RECOMMENDED", "OPTIONAL"]),
+  is_purchased: z.boolean(),
+  inflation_risk: z.enum(["HIGH", "MEDIUM", "LOW"]),
+  purchase_priority_reason: z.string(),
+});
+export type ProjectItem = z.infer<typeof ProjectItemSchema>;
+
+export const ProjectStageSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  stage_order: z.number(),
+  title: z.string(),
+  target_completion_days: z.number(),
+  allocated_budget: MoneySchema,
+  items: z.array(ProjectItemSchema),
+});
+export type ProjectStage = z.infer<typeof ProjectStageSchema>;
+
+export const CommerceProjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  category: ProjectCategorySchema,
+  customer_id: z.string().nullable().optional(),
+  total_target_budget: MoneySchema,
+  spent_budget: MoneySchema,
+  status: z.enum(["PLANNING", "ACTIVE", "PARTIALLY_FULFILLED", "COMPLETED", "ARCHIVED"]),
+  stages: z.array(ProjectStageSchema),
+  completion_percentage: z.number(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type CommerceProject = z.infer<typeof CommerceProjectSchema>;
+
+export const InflationHedgingReportSchema = z.object({
+  project_id: z.string(),
+  total_items_count: z.number(),
+  high_risk_items_count: z.number(),
+  projected_monthly_inflation_impact_tomans: z.number(),
+  recommended_urgent_acquisitions: z.array(z.string()),
+  strategic_advice: z.string(),
+});
+export type InflationHedgingReport = z.infer<typeof InflationHedgingReportSchema>;
+
+// Seller Ingestion Types (Phase 2)
+export const NormalizedProductItemSchema = z.object({
+  id: z.string(),
+  raw_line: z.string(),
+  title: z.string(),
+  recognized_category: z.string(),
+  standardized_price_tomans: z.number(),
+  recognized_currency: z.string(),
+  available_quantity: z.number(),
+  detected_warranty: z.string(),
+  confidence_score: z.number(),
+  validation_warnings: z.array(z.string()),
+});
+export type NormalizedProductItem = z.infer<typeof NormalizedProductItemSchema>;
+
+export const IngestionBatchSummarySchema = z.object({
+  batch_id: z.string(),
+  seller_id: z.string(),
+  source_type: z.string(),
+  total_raw_lines_detected: z.number(),
+  successfully_normalized: z.number(),
+  items: z.array(NormalizedProductItemSchema),
+  trust_impact_note: z.string(),
+  processed_at: z.string(),
+});
+export type IngestionBatchSummary = z.infer<typeof IngestionBatchSummarySchema>;
+
+// Payment & Installment Simulation Types (Phase 2)
+export const InstallmentTenureTierSchema = z.object({
+  tenure_months: z.number(),
+  down_payment_percentage: z.number(),
+  down_payment_amount: MoneySchema,
+  monthly_installment_amount: MoneySchema,
+  platform_service_fee_pct: z.number(),
+  total_repayable_amount: MoneySchema,
+  collateral_type: z.string(),
+  approval_time_minutes: z.number(),
+});
+export type InstallmentTenureTier = z.infer<typeof InstallmentTenureTierSchema>;
+
+export const InstallmentSimulationResponseSchema = z.object({
+  principal_amount: MoneySchema,
+  tiers: z.array(InstallmentTenureTierSchema),
+  anti_usury_guarantee: z.string(),
+  decentralized_credit_provider: z.string(),
+});
+export type InstallmentSimulationResponse = z.infer<typeof InstallmentSimulationResponseSchema>;

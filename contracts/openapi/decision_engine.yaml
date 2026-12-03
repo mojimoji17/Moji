@@ -55,3 +55,47 @@ paths:
                           type: number
                         rationale:
                           type: string
+
+  /api/v1/projects:
+    get:
+      summary: List all multi-stage commerce projects
+      operationId: listProjects
+      responses:
+        '200':
+          description: List of commerce projects
+    post:
+      summary: Create a new multi-stage commerce project
+      operationId: createProject
+      responses:
+        '201':
+          description: Project created
+
+  /api/v1/projects/{id}/hedging:
+    get:
+      summary: Analyze inflation hedging and urgent acquisition suggestions for project
+      operationId: analyzeHedging
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Inflation hedging analysis
+
+  /api/v1/seller/normalize:
+    post:
+      summary: Ingest unstructured seller text/feed and normalize into standard catalog
+      operationId: normalizeSellerFeed
+      responses:
+        '200':
+          description: Normalized product items with confidence and trust impact
+
+  /api/v1/payments/installments/simulate:
+    post:
+      summary: Simulate transparent, decentralized installment tiers
+      operationId: simulateInstallments
+      responses:
+        '200':
+          description: Installment schedule with transparent service fees and Sayad collateral
