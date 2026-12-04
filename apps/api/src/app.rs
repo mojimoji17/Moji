@@ -1,13 +1,14 @@
 //! Composition root: wires domains, persistence and routes. Shared by `main` and integration tests.
 use axum::{
     extract::State,
-    http::StatusCode,
-    routing::{get, post, put},
+    http::{header, HeaderValue, Method, StatusCode},
+    middleware,
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::domains;
@@ -22,23 +23,120 @@ use crate::domains::order::{repository::OrderRepository, service::OrderService};
 use crate::domains::payment::service::PaymentService;
 use crate::domains::project::service::ProjectService;
 use crate::domains::seller_ingestion::service::SellerIngestionService;
+use crate::domains::identity::otp::{LogSmsSender, SmsSender};
+use crate::domains::identity::service::{IdentityService, IdentitySettings};
+use crate::domains::identity::tokens::{SigningKey, TokenService};
+use crate::domains::identity::{auth, handler as identity_handler};
 use crate::domains::trust::service::TrustService;
+use webauthn_rs::prelude::{Url, Webauthn, WebauthnBuilder};
 
 #[derive(Clone)]
 pub struct Infra {
     pub pool: PgPool,
     pub nats: Option<async_nats::Client>,
+    /// Browser origins allowed by CORS (explicit list; never a wildcard).
+    pub allowed_origins: Vec<String>,
+}
+
+/// Identity building blocks resolved from configuration (keys, WebAuthn relying party, SMS adapter).
+pub struct IdentityRuntime {
+    pub tokens: Arc<TokenService>,
+    pub webauthn: Arc<Webauthn>,
+    pub sms: Arc<dyn SmsSender>,
+    pub settings: IdentitySettings,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IdentitySetupError {
+    #[error(transparent)]
+    Key(#[from] crate::domains::identity::tokens::KeyError),
+    #[error("invalid WebAuthn relying party configuration: {0}")]
+    WebAuthn(String),
+    #[error("unsupported SMS_PROVIDER '{0}'")]
+    Sms(String),
+}
+
+impl IdentityRuntime {
+    pub fn from_config(cfg: &crate::config::IdentityConfig) -> Result<Self, IdentitySetupError> {
+        let key = match &cfg.jwt_signing_key_pem {
+            Some(pem) => SigningKey::from_pkcs8_pem(&cfg.jwt_key_id, pem)?,
+            None => {
+                tracing::warn!("JWT_SIGNING_KEY_PEM not set: using an ephemeral development key (sessions end on restart)");
+                SigningKey::generate(&cfg.jwt_key_id)
+            }
+        };
+        let tokens = TokenService::new(&cfg.jwt_issuer, &cfg.jwt_audience, cfg.access_token_ttl_secs, &key, &cfg.jwt_previous_public_keys)?;
+        let origin = Url::parse(&cfg.webauthn_rp_origin).map_err(|e| IdentitySetupError::WebAuthn(e.to_string()))?;
+        let webauthn = WebauthnBuilder::new(&cfg.webauthn_rp_id, &origin)
+            .and_then(|b| b.rp_name(&cfg.webauthn_rp_name).build())
+            .map_err(|e| IdentitySetupError::WebAuthn(e.to_string()))?;
+        let sms: Arc<dyn SmsSender> = match cfg.sms_provider.as_str() {
+            "log" => Arc::new(LogSmsSender),
+            other => return Err(IdentitySetupError::Sms(other.to_string())),
+        };
+        let pepper = cfg.otp_pepper.clone().unwrap_or_else(|| {
+            tracing::warn!("OTP_PEPPER not set: using an ephemeral development pepper");
+            let mut p = vec![0u8; 32];
+            rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut p);
+            p
+        });
+        Ok(Self {
+            tokens: Arc::new(tokens),
+            webauthn: Arc::new(webauthn),
+            sms,
+            settings: IdentitySettings {
+                refresh_ttl_days: cfg.refresh_token_ttl_days,
+                refresh_reuse_grace_secs: cfg.refresh_reuse_grace_secs,
+                otp_pepper: pepper,
+                otp_ttl_secs: cfg.otp_ttl_secs,
+                otp_max_attempts: cfg.otp_max_attempts,
+                otp_resend_cooldown_secs: cfg.otp_resend_cooldown_secs,
+                otp_hourly_limit: cfg.otp_hourly_limit,
+                bootstrap_admin_phone: cfg.bootstrap_admin_phone.clone(),
+            },
+        })
+    }
+
+    /// Deterministic runtime for tests: fresh key, localhost relying party, the given SMS adapter.
+    pub fn for_tests(sms: Arc<dyn SmsSender>, bootstrap_admin_phone: Option<&str>) -> Self {
+        let key = SigningKey::generate("test");
+        let origin = Url::parse("http://localhost:3000").unwrap();
+        Self {
+            tokens: Arc::new(TokenService::new("http://localhost:8080", "commerce-api", 600, &key, &[]).unwrap()),
+            webauthn: Arc::new(WebauthnBuilder::new("localhost", &origin).unwrap().rp_name("test").build().unwrap()),
+            sms,
+            settings: IdentitySettings {
+                refresh_ttl_days: 30,
+                refresh_reuse_grace_secs: 10,
+                otp_pepper: vec![42; 32],
+                otp_ttl_secs: 120,
+                otp_max_attempts: 5,
+                otp_resend_cooldown_secs: 60,
+                otp_hourly_limit: 5,
+                bootstrap_admin_phone: bootstrap_admin_phone.map(String::from),
+            },
+        }
+    }
 }
 
 pub struct Services {
     pub catalog: Arc<CatalogService>,
     pub orders: Arc<OrderService>,
+    pub identity: Arc<IdentityService>,
+    pub tokens: Arc<TokenService>,
 }
 
-pub fn build_services(pool: &PgPool, price_lock_minutes: i64) -> Services {
+pub fn build_services(pool: &PgPool, price_lock_minutes: i64, identity: IdentityRuntime) -> Services {
     let catalog = Arc::new(CatalogService::new(CatalogRepository::new(pool.clone())));
     let orders = Arc::new(OrderService::new(OrderRepository::new(pool.clone()), catalog.clone(), price_lock_minutes));
-    Services { catalog, orders }
+    let identity_service = Arc::new(IdentityService::new(
+        pool.clone(),
+        identity.tokens.clone(),
+        identity.sms,
+        identity.webauthn,
+        identity.settings,
+    ));
+    Services { catalog, orders, identity: identity_service, tokens: identity.tokens }
 }
 
 async fn readiness(State(infra): State<Infra>) -> (StatusCode, Json<serde_json::Value>) {
@@ -53,12 +151,39 @@ async fn readiness(State(infra): State<Infra>) -> (StatusCode, Json<serde_json::
     (status, Json(serde_json::json!({ "ready": ready, "postgres": db_ok, "nats": nats_ok })))
 }
 
+fn identity_routes(svc: Arc<IdentityService>) -> Router {
+    use identity_handler as h;
+    Router::new()
+        .route("/.well-known/jwks.json", get(h::jwks))
+        .route("/api/v1/identity/otp/start", post(h::start_otp))
+        .route("/api/v1/identity/otp/verify", post(h::verify_otp))
+        .route("/api/v1/identity/token/refresh", post(h::refresh))
+        .route("/api/v1/identity/logout", post(h::logout))
+        .route("/api/v1/identity/me", get(h::me))
+        .route("/api/v1/identity/passkeys", get(h::list_passkeys))
+        .route("/api/v1/identity/passkeys/:id", delete(h::delete_passkey))
+        .route("/api/v1/identity/passkeys/registration/options", post(h::start_passkey_registration))
+        .route("/api/v1/identity/passkeys/registration/verify", post(h::finish_passkey_registration))
+        .route("/api/v1/identity/passkeys/authentication/options", post(h::start_passkey_login))
+        .route("/api/v1/identity/passkeys/authentication/verify", post(h::finish_passkey_login))
+        .route("/api/v1/identity/users/:id/roles", post(h::grant_role))
+        .route("/api/v1/identity/users/:id/roles/:role", delete(h::revoke_role))
+        .with_state(svc)
+}
+
 pub fn build_router(infra: Infra, services: Services) -> Router {
-    let cors = CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any);
+    let origins: Vec<HeaderValue> = infra.allowed_origins.iter().filter_map(|o| HeaderValue::from_str(o).ok()).collect();
+    let cors = CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::HeaderName::from_static("idempotency-key")])
+        .expose_headers([header::HeaderName::from_static("idempotent-replayed"), header::RETRY_AFTER]);
+    let tokens = services.tokens.clone();
 
     Router::new()
         .route("/healthz", get(|| async { "OK" }))
         .route("/readyz", get(readiness).with_state(infra))
+        .merge(identity_routes(services.identity))
         // Catalog (persistent)
         .route("/api/v1/catalog/products", post(domains::catalog::handler::create_product).with_state(services.catalog.clone()))
         .route(
@@ -80,10 +205,12 @@ pub fn build_router(infra: Infra, services: Services) -> Router {
         .route("/api/v1/ai/parse-intent", post(domains::ai_orchestrator::handler::parse_intent_handler).with_state(Arc::new(AiOrchestratorService::new())))
         // Phase 2 slices (still in-memory; migrated to Postgres in the next slices)
         .merge(phase2_routes())
+        .layer(middleware::from_fn(move |req, next| auth::authenticate(tokens.clone(), req, next)))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
 }
 
+/// Phase 2 slices are still in-memory; until they are user-scoped they are closed to anonymous callers.
 fn phase2_routes() -> Router {
     let project_service = Arc::new(ProjectService::new());
     let payment_service = Arc::new(PaymentService::new());
@@ -96,4 +223,5 @@ fn phase2_routes() -> Router {
         .route("/api/v1/seller/normalize", post(domains::seller_ingestion::handler::ingest_seller_feed_handler).with_state(Arc::new(SellerIngestionService::new())))
         .route("/api/v1/payments/escrow/initiate", post(domains::payment::handler::initiate_escrow_handler).with_state(payment_service.clone()))
         .route("/api/v1/payments/installments/simulate", post(domains::payment::handler::simulate_installments_handler).with_state(payment_service))
+        .route_layer(middleware::from_fn(auth::require_authenticated))
 }

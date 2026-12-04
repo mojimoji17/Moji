@@ -14,6 +14,53 @@ pub struct AppConfig {
     pub outbox_batch_size: i64,
     pub outbox_max_attempts: i32,
     pub price_lock_minutes: i64,
+    pub app_env: AppEnv,
+    pub cors_allowed_origins: Vec<String>,
+    pub identity: IdentityConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEnv {
+    Development,
+    Production,
+}
+
+/// Identity configuration. Secrets (signing key, OTP pepper) come from the secret manager via env/files;
+/// in development they may be omitted and are then generated per process (with a loud warning).
+#[derive(Clone)]
+pub struct IdentityConfig {
+    pub jwt_issuer: String,
+    pub jwt_audience: String,
+    pub jwt_key_id: String,
+    pub jwt_signing_key_pem: Option<String>,
+    pub jwt_previous_public_keys: Vec<(String, String)>,
+    pub access_token_ttl_secs: i64,
+    pub refresh_token_ttl_days: i64,
+    pub refresh_reuse_grace_secs: i64,
+    pub otp_pepper: Option<Vec<u8>>,
+    pub otp_ttl_secs: i64,
+    pub otp_max_attempts: i32,
+    pub otp_resend_cooldown_secs: i64,
+    pub otp_hourly_limit: i64,
+    pub sms_provider: String,
+    pub webauthn_rp_id: String,
+    pub webauthn_rp_origin: String,
+    pub webauthn_rp_name: String,
+    pub bootstrap_admin_phone: Option<String>,
+}
+
+impl std::fmt::Debug for IdentityConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentityConfig")
+            .field("jwt_issuer", &self.jwt_issuer)
+            .field("jwt_audience", &self.jwt_audience)
+            .field("jwt_key_id", &self.jwt_key_id)
+            .field("jwt_signing_key_pem", &self.jwt_signing_key_pem.as_ref().map(|_| "<redacted>"))
+            .field("otp_pepper", &self.otp_pepper.as_ref().map(|_| "<redacted>"))
+            .field("webauthn_rp_id", &self.webauthn_rp_id)
+            .field("webauthn_rp_origin", &self.webauthn_rp_origin)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -35,9 +82,104 @@ fn parsed<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, Con
     }
 }
 
+fn optional(name: &'static str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// Reads `NAME` or, if unset, the file at `NAME_FILE` (Kubernetes/secret-manager mounted secrets).
+fn secret(name: &'static str, file_var: &'static str) -> Result<Option<String>, ConfigError> {
+    if let Some(v) = optional(name) {
+        return Ok(Some(v));
+    }
+    match optional(file_var) {
+        Some(path) => std::fs::read_to_string(&path).map(|s| Some(s.trim().to_string())).map_err(|e| ConfigError::Invalid(file_var, e.to_string())),
+        None => Ok(None),
+    }
+}
+
+fn csv(name: &'static str, default: &str) -> Vec<String> {
+    std::env::var(name)
+        .unwrap_or_else(|_| default.to_string())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+impl IdentityConfig {
+    pub fn from_env(env: AppEnv) -> Result<Self, ConfigError> {
+        let prod = env == AppEnv::Production;
+        let signing = secret("JWT_SIGNING_KEY_PEM", "JWT_SIGNING_KEY_FILE")?;
+        if prod && signing.is_none() {
+            return Err(ConfigError::Missing("JWT_SIGNING_KEY_PEM (or JWT_SIGNING_KEY_FILE)"));
+        }
+        let pepper = secret("OTP_PEPPER", "OTP_PEPPER_FILE")?.map(String::into_bytes);
+        match &pepper {
+            None if prod => return Err(ConfigError::Missing("OTP_PEPPER (or OTP_PEPPER_FILE)")),
+            Some(p) if p.len() < 32 => return Err(ConfigError::Invalid("OTP_PEPPER", "must be at least 32 bytes".into())),
+            _ => {}
+        }
+        let mut previous = Vec::new();
+        for entry in csv("JWT_PREVIOUS_PUBLIC_KEYS", "") {
+            let (kid, x) = entry.split_once(':').ok_or_else(|| ConfigError::Invalid("JWT_PREVIOUS_PUBLIC_KEYS", entry.clone()))?;
+            previous.push((kid.to_string(), x.to_string()));
+        }
+        let access_ttl: i64 = parsed("ACCESS_TOKEN_TTL_SECONDS", 600)?;
+        if !(60..=3600).contains(&access_ttl) {
+            return Err(ConfigError::Invalid("ACCESS_TOKEN_TTL_SECONDS", "must be between 60 and 3600".into()));
+        }
+        let sms_provider = std::env::var("SMS_PROVIDER").unwrap_or_else(|_| "log".into());
+        if prod && sms_provider == "log" {
+            return Err(ConfigError::Invalid("SMS_PROVIDER", "the 'log' adapter is development-only".into()));
+        }
+        let rp_origin = std::env::var("WEBAUTHN_RP_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".into());
+        if prod && !rp_origin.starts_with("https://") {
+            return Err(ConfigError::Invalid("WEBAUTHN_RP_ORIGIN", "must be https in production".into()));
+        }
+        let bootstrap_admin_phone = match optional("BOOTSTRAP_ADMIN_PHONE") {
+            Some(p) => Some(
+                crate::shared::text::normalize_iran_mobile(&p).ok_or_else(|| ConfigError::Invalid("BOOTSTRAP_ADMIN_PHONE", p))?,
+            ),
+            None => None,
+        };
+        Ok(Self {
+            jwt_issuer: std::env::var("JWT_ISSUER").unwrap_or_else(|_| "http://localhost:8080".into()),
+            jwt_audience: std::env::var("JWT_AUDIENCE").unwrap_or_else(|_| "commerce-api".into()),
+            jwt_key_id: std::env::var("JWT_KEY_ID").unwrap_or_else(|_| "primary".into()),
+            jwt_signing_key_pem: signing,
+            jwt_previous_public_keys: previous,
+            access_token_ttl_secs: access_ttl,
+            refresh_token_ttl_days: parsed("REFRESH_TOKEN_TTL_DAYS", 30)?,
+            refresh_reuse_grace_secs: parsed("REFRESH_REUSE_GRACE_SECONDS", 10)?,
+            otp_pepper: pepper,
+            otp_ttl_secs: parsed("OTP_TTL_SECONDS", 120)?,
+            otp_max_attempts: parsed("OTP_MAX_ATTEMPTS", 5)?,
+            otp_resend_cooldown_secs: parsed("OTP_RESEND_COOLDOWN_SECONDS", 60)?,
+            otp_hourly_limit: parsed("OTP_HOURLY_LIMIT", 5)?,
+            sms_provider,
+            webauthn_rp_id: std::env::var("WEBAUTHN_RP_ID").unwrap_or_else(|_| "localhost".into()),
+            webauthn_rp_origin: rp_origin,
+            webauthn_rp_name: std::env::var("WEBAUTHN_RP_NAME").unwrap_or_else(|_| "Moji Commerce OS".into()),
+            bootstrap_admin_phone,
+        })
+    }
+}
+
 impl AppConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
+        let app_env = match std::env::var("APP_ENV").unwrap_or_else(|_| "development".into()).as_str() {
+            "production" => AppEnv::Production,
+            "development" => AppEnv::Development,
+            other => return Err(ConfigError::Invalid("APP_ENV", other.to_string())),
+        };
+        let cors_allowed_origins = csv("CORS_ALLOWED_ORIGINS", "http://localhost:3000");
+        if cors_allowed_origins.iter().any(|o| o == "*") {
+            return Err(ConfigError::Invalid("CORS_ALLOWED_ORIGINS", "wildcard is not allowed; list explicit origins".into()));
+        }
         Ok(Self {
+            app_env,
+            cors_allowed_origins,
+            identity: IdentityConfig::from_env(app_env)?,
             host: std::env::var("APP_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
             port: parsed("APP_PORT", 8080u16)?,
             database_url: required("DATABASE_URL")?,

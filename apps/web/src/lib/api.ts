@@ -12,7 +12,8 @@ import {
   ProblemDetailsSchema,
 } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+// All browser calls go through the same-origin BFF, which attaches the session (httpOnly cookies) server-side.
+const API_BASE = "/api/backend";
 
 export async function evaluateIntent(params: {
   maxBudgetTomans: number;
@@ -359,6 +360,7 @@ export async function placeOrder(
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const problem = ProblemDetailsSchema.safeParse(body);
+    if (res.status === 401) throw new ApiError(401, "برای ثبت سفارش ابتدا وارد حساب کاربری شوید.");
     throw new ApiError(res.status, problem.success ? problem.data.detail : "ثبت سفارش ناموفق بود.");
   }
   return OrderCreationResultSchema.parse(body);

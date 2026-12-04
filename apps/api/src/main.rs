@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing::info;
 
-use commerce_api::app::{build_router, build_services, Infra};
+use commerce_api::app::{build_router, build_services, IdentityRuntime, Infra};
 use commerce_api::config::AppConfig;
 use commerce_api::infra::{db, messaging};
 use commerce_api::telemetry;
@@ -10,8 +10,19 @@ use commerce_api::workers::{OutboxRelay, OutboxRelayConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // `commerce-api gen-signing-key [kid]`: prints a new Ed25519 PKCS#8 key and its public JWK `x` for rotation.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("gen-signing-key") {
+        let kid = args.get(2).cloned().unwrap_or_else(|| chrono::Utc::now().format("%Y-%m").to_string());
+        let key = commerce_api::domains::identity::tokens::SigningKey::generate(&kid);
+        eprintln!("# JWT_KEY_ID={kid}\n# public x (for JWT_PREVIOUS_PUBLIC_KEYS after rotation): {kid}:{}", key.public_x());
+        print!("{}", key.to_pkcs8_pem());
+        return Ok(());
+    }
+
     telemetry::init_telemetry();
     let config = AppConfig::from_env()?;
+    let identity = IdentityRuntime::from_config(&config.identity)?;
 
     let pool = db::connect(&config.database_url, config.database_max_connections).await?;
     db::migrate(&pool).await?;
@@ -30,10 +41,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             max_attempts: config.outbox_max_attempts,
         },
     );
-    let relay_handle = tokio::spawn(relay.run(shutdown_rx));
+    let relay_handle = tokio::spawn(relay.run(shutdown_rx.clone()));
 
-    let services = build_services(&pool, config.price_lock_minutes);
-    let app = build_router(Infra { pool: pool.clone(), nats: Some(nats) }, services);
+    let services = build_services(&pool, config.price_lock_minutes, identity);
+
+    // Housekeeping: expired OTP challenges, WebAuthn ceremonies and refresh tokens.
+    let identity_service = services.identity.clone();
+    let mut purge_shutdown = shutdown_rx.clone();
+    let purge_handle = tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {
+                    if let Err(e) = identity_service.purge_expired().await {
+                        tracing::warn!(error = %e, "identity purge failed");
+                    }
+                }
+                _ = purge_shutdown.changed() => break,
+            }
+        }
+    });
+
+    let app = build_router(
+        Infra { pool: pool.clone(), nats: Some(nats), allowed_origins: config.cors_allowed_origins.clone() },
+        services,
+    );
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -45,6 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let _ = shutdown_tx.send(true);
     let _ = relay_handle.await;
+    let _ = purge_handle.await;
     pool.close().await;
     Ok(())
 }

@@ -10,3 +10,4 @@ pub mod order;
 pub mod project;
 pub mod seller_ingestion;
 pub mod payment;
+pub mod identity;

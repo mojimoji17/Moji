@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/identity.role_granted.v1.json",
+  "title": "commerce.identity.role_granted.v1",
+  "description": "Emitted when a role is granted (admin action or bootstrap admin). seller_id is set for seller grants.",
+  "type": "object",
+  "required": [
+    "user_id",
+    "role",
+    "granted_at",
+    "seller_id",
+    "granted_by"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "buyer",
+        "seller",
+        "admin"
+      ]
+    },
+    "seller_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "granted_by": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "granted_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

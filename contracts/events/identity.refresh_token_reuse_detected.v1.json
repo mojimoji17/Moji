@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/identity.refresh_token_reuse_detected.v1.json",
+  "title": "commerce.identity.refresh_token_reuse_detected.v1",
+  "description": "Security signal: an already-rotated refresh token was presented outside the grace window; the whole token family was revoked.",
+  "type": "object",
+  "required": [
+    "user_id",
+    "family_id",
+    "detected_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "family_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "detected_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

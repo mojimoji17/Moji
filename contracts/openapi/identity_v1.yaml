@@ -1,0 +1,194 @@
+openapi: 3.1.0
+info:
+  title: Commerce Intelligence OS — Identity API
+  version: 1.0.0
+  description: |
+    First-party identity for Iranian buyers, sellers and admins.
+    - Sign-in: SMS one-time code (phone = identity) or WebAuthn passkey (discoverable credential).
+    - Tokens: EdDSA (Ed25519) JWT access tokens (10 min) + opaque rotating refresh tokens with family-wide reuse detection.
+    - Browsers never hold tokens: the Next.js BFF stores them in httpOnly cookies (see ADR-0004).
+    - Errors are RFC 9457 `application/problem+json`; 429 responses carry `Retry-After`.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT (EdDSA, verify with /.well-known/jwks.json)
+  schemas:
+    Role: { type: string, enum: [buyer, seller, admin] }
+    UserProfile:
+      type: object
+      required: [id, phone, roles, seller_ids, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        phone: { type: string, example: "09121234567" }
+        display_name: { type: [string, "null"] }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        seller_ids: { type: array, items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token, refresh_expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, example: 600 }
+        refresh_token: { type: string, description: "Opaque, single-use; rotate on every refresh." }
+        refresh_expires_in: { type: integer }
+        user: { $ref: "#/components/schemas/UserProfile" }
+    OtpChallenge:
+      type: object
+      required: [challenge_id, expires_in_seconds, resend_after_seconds]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        expires_in_seconds: { type: integer, example: 120 }
+        resend_after_seconds: { type: integer, example: 60 }
+    PasskeySummary:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+    WebAuthnCeremony:
+      type: object
+      required: [ceremony_id, options]
+      properties:
+        ceremony_id: { type: string, format: uuid, description: "Single-use, expires in 5 minutes." }
+        options: { type: object, description: "PublicKeyCredentialCreationOptions / RequestOptions as `{ publicKey: … }` (WebAuthn JSON)." }
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+  responses:
+    Problem:
+      description: RFC 9457 problem
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+paths:
+  /.well-known/jwks.json:
+    get:
+      summary: Public signing keys (current + previous during rotation)
+      responses: { "200": { description: JWK Set (OKP / Ed25519) } }
+  /api/v1/identity/otp/start:
+    post:
+      summary: Send a one-time code by SMS
+      description: Accepts Persian/Arabic digits and +98/0098 forms. Rate limited per phone (cooldown + hourly cap) — 429 with Retry-After.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [phone], properties: { phone: { type: string } } } } }
+      responses:
+        "202": { description: Challenge issued (SMS queued), content: { application/json: { schema: { $ref: "#/components/schemas/OtpChallenge" } } } }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/otp/verify:
+    post:
+      summary: Verify the code; creates a buyer account on first sign-in
+      description: The challenge locks after OTP_MAX_ATTEMPTS wrong codes. Codes are single-use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, phone, code]
+              properties: { challenge_id: { type: string, format: uuid }, phone: { type: string }, code: { type: string, pattern: "^[0-9۰-۹]{6}$" } }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/token/refresh:
+    post:
+      summary: Rotate a refresh token
+      description: |
+        Returns a new token pair and invalidates the presented token. Presenting an already-rotated token again
+        within REFRESH_REUSE_GRACE_SECONDS (parallel requests) is tolerated; later it revokes the whole family
+        and emits `identity.refresh_token_reuse_detected.v1`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [refresh_token], properties: { refresh_token: { type: string } } } } }
+      responses:
+        "200": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/logout:
+    post:
+      summary: End the session (revokes the refresh-token family). Idempotent.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [refresh_token], properties: { refresh_token: { type: string } } } } }
+      responses: { "204": { description: Signed out } }
+  /api/v1/identity/me:
+    get:
+      security: [{ bearer: [] }]
+      summary: Current user
+      responses:
+        "200": { description: Profile, content: { application/json: { schema: { $ref: "#/components/schemas/UserProfile" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/passkeys:
+    get:
+      security: [{ bearer: [] }]
+      summary: List my passkeys
+      responses: { "200": { description: Passkeys, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PasskeySummary" } } } } } }
+  /api/v1/identity/passkeys/{id}:
+    delete:
+      security: [{ bearer: [] }]
+      summary: Remove one of my passkeys
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: Removed }, "404": { $ref: "#/components/responses/Problem" } }
+  /api/v1/identity/passkeys/registration/options:
+    post:
+      security: [{ bearer: [] }]
+      summary: Begin passkey registration (resident key required, user verification preferred)
+      responses: { "200": { description: Ceremony, content: { application/json: { schema: { $ref: "#/components/schemas/WebAuthnCeremony" } } } } }
+  /api/v1/identity/passkeys/registration/verify:
+    post:
+      security: [{ bearer: [] }]
+      summary: Finish passkey registration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [ceremony_id, credential], properties: { ceremony_id: { type: string, format: uuid }, name: { type: string, maxLength: 64 }, credential: { type: object } } }
+      responses:
+        "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/PasskeySummary" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/passkeys/authentication/options:
+    post:
+      summary: Begin passkey sign-in (discoverable; no username needed)
+      responses: { "200": { description: Ceremony, content: { application/json: { schema: { $ref: "#/components/schemas/WebAuthnCeremony" } } } } }
+  /api/v1/identity/passkeys/authentication/verify:
+    post:
+      summary: Finish passkey sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [ceremony_id, credential], properties: { ceremony_id: { type: string, format: uuid }, credential: { type: object } } }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/users/{id}/roles:
+    post:
+      security: [{ bearer: [] }]
+      summary: Grant a role (admin only). `seller` requires seller_id.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [role], properties: { role: { $ref: "#/components/schemas/Role" }, seller_id: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: Updated profile, content: { application/json: { schema: { $ref: "#/components/schemas/UserProfile" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/v1/identity/users/{id}/roles/{role}:
+    delete:
+      security: [{ bearer: [] }]
+      summary: Revoke a role (admin only). Takes effect on the user's next token refresh (≤ 10 min).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: role, in: path, required: true, schema: { $ref: "#/components/schemas/Role" } }
+      responses:
+        "200": { description: Updated profile, content: { application/json: { schema: { $ref: "#/components/schemas/UserProfile" } } } }
+        "403": { $ref: "#/components/responses/Problem" }

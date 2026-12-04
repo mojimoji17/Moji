@@ -5,6 +5,8 @@ use uuid::Uuid;
 use super::contract::{OfferQuote, PriceBook};
 use super::model::{CreateProductCommand, Offer, OfferPriceChangedV1, OfferStockChangedV1, Product, UpsertOfferCommand};
 use super::repository::CatalogRepository;
+use crate::domains::identity::model::{Principal, Role};
+use crate::domains::identity::policy;
 use crate::error::AppError;
 use crate::shared::outbox::{self, NewOutboxEvent};
 use crate::shared::pagination::{Cursor, Page, PageQuery};
@@ -22,7 +24,9 @@ impl CatalogService {
         Self { repo }
     }
 
-    pub async fn create_product(&self, cmd: CreateProductCommand) -> Result<Product, AppError> {
+    /// Catalog curation: admins and sellers may add products.
+    pub async fn create_product(&self, actor: &Principal, cmd: CreateProductCommand) -> Result<Product, AppError> {
+        policy::require_any_role(actor, &[Role::Admin, Role::Seller])?;
         let sku = cmd.sku.trim();
         if sku.is_empty() || sku.len() > 64 {
             return Err(AppError::BadRequest("SKU باید ۱ تا ۶۴ کاراکتر باشد".into()));
@@ -46,7 +50,9 @@ impl CatalogService {
     }
 
     /// Creates or updates a seller's offer. Price history and domain events are written atomically.
-    pub async fn upsert_offer(&self, product_id: Uuid, seller_id: Uuid, cmd: UpsertOfferCommand) -> Result<Offer, AppError> {
+    /// A seller may change only its own offers (seller membership); admins may change any.
+    pub async fn upsert_offer(&self, actor: &Principal, product_id: Uuid, seller_id: Uuid, cmd: UpsertOfferCommand) -> Result<Offer, AppError> {
+        policy::require_seller_access(actor, seller_id)?;
         if cmd.price_tomans <= 0 || cmd.price_tomans > MAX_PRICE_TOMANS {
             return Err(AppError::BadRequest("قیمت باید عددی مثبت و معقول (به تومان) باشد".into()));
         }

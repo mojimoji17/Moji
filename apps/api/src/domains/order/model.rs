@@ -95,6 +95,8 @@ pub struct ShippingAddress {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Order {
     pub id: Uuid,
+    /// Owning customer (identity user id). `None` only for orders placed before Identity existed.
+    pub customer_id: Option<Uuid>,
     pub status: OrderStatus,
     pub customer_phone: String,
     pub shipping: ShippingAddress,

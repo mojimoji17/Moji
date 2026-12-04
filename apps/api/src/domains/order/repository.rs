@@ -13,6 +13,7 @@ pub struct OrderRepository {
 #[derive(sqlx::FromRow)]
 struct OrderRow {
     id: Uuid,
+    customer_id: Option<Uuid>,
     status: String,
     customer_phone: String,
     shipping_province: String,
@@ -51,9 +52,9 @@ impl OrderRepository {
 
     pub async fn insert(conn: &mut PgConnection, order: &Order, idempotency_key: &str) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO ordering.orders (id, customer_phone, shipping_province, shipping_city, delivery_address,
+            "INSERT INTO ordering.orders (id, customer_id, customer_phone, shipping_province, shipping_city, delivery_address,
                 status, subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, idempotency_key, created_at, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)",
+             VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)",
         )
         .bind(order.id)
         .bind(&order.customer_phone)
@@ -67,6 +68,7 @@ impl OrderRepository {
         .bind(order.price_lock.expires_at)
         .bind(idempotency_key)
         .bind(order.created_at)
+        .bind(order.customer_id)
         .execute(&mut *conn)
         .await?;
 
@@ -93,7 +95,7 @@ impl OrderRepository {
 
     pub async fn find(&self, id: Uuid) -> Result<Option<Order>, sqlx::Error> {
         let Some(row) = sqlx::query_as::<_, OrderRow>(
-            "SELECT id, status, customer_phone, shipping_province, shipping_city, delivery_address,
+            "SELECT id, customer_id, status, customer_phone, shipping_province, shipping_city, delivery_address,
                     subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, created_at
                FROM ordering.orders WHERE id = $1",
         )
@@ -116,6 +118,7 @@ impl OrderRepository {
             .ok_or_else(|| sqlx::Error::Decode(format!("unknown order status {}", row.status).into()))?;
         Ok(Some(Order {
             id: row.id,
+            customer_id: row.customer_id,
             status,
             customer_phone: row.customer_phone,
             shipping: ShippingAddress { province: row.shipping_province, city: row.shipping_city, address: row.delivery_address },

@@ -17,6 +17,7 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
   const [address, setAddress] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderCreationResult | null>(null);
   // One key per checkout attempt: retries after a network error reuse it, so the order is never duplicated.
   const idempotencyKey = useRef<string>(crypto.randomUUID());
@@ -26,6 +27,7 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
   const handlePlaceOrder = async () => {
     setSubmitting(true);
     setError(null);
+    setNeedsLogin(false);
     try {
       const res = await placeOrder(
         {
@@ -40,6 +42,7 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
       setOrderResult(res);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "ثبت سفارش ناموفق بود. دوباره تلاش کنید.");
+      setNeedsLogin(e instanceof ApiError && e.status === 401);
     } finally {
       setSubmitting(false);
     }
@@ -179,6 +182,14 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
             {error && (
               <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
                 {error}
+                {needsLogin && (
+                  <a
+                    href={`/login?next=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname : "/")}`}
+                    className="mr-2 font-bold text-emerald-300 underline underline-offset-4"
+                  >
+                    ورود / ثبت‌نام
+                  </a>
+                )}
               </div>
             )}
 

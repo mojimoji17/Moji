@@ -6,6 +6,8 @@ use uuid::Uuid;
 use super::model::*;
 use super::repository::{OrderRepository, PRICE_LOCK_POLICY};
 use crate::domains::catalog::contract::{OfferQuote, PriceBook};
+use crate::domains::identity::model::Principal;
+use crate::domains::identity::policy;
 use crate::error::AppError;
 use crate::shared::idempotency::{self, Claim};
 use crate::shared::outbox::{self, NewOutboxEvent};
@@ -101,14 +103,18 @@ impl OrderService {
 
     /// Places an order exactly once per Idempotency-Key.
     /// Order rows, the idempotency record and the outbox event commit in ONE transaction.
-    pub async fn place_order(&self, idempotency_key: &str, raw: PlaceOrderCommand) -> Result<PlaceOrderOutcome, AppError> {
+    /// Idempotency keys are scoped per customer: a key reused by another customer is a different request,
+    /// and can never replay (or reveal) someone else's order.
+    pub async fn place_order(&self, actor: &Principal, idempotency_key: &str, raw: PlaceOrderCommand) -> Result<PlaceOrderOutcome, AppError> {
         idempotency::validate_key(idempotency_key)?;
+        let scope = format!("{IDEMPOTENCY_SCOPE}:{}", actor.user_id);
+        let scope = scope.as_str();
         let fingerprint = idempotency::fingerprint(&raw);
         let cmd = validate(&raw)?;
 
         // 1. Fast path: completed replay, without holding a transaction.
         if let Some(Claim::Replay { status, body }) =
-            idempotency::find_completed(self.repo.pool(), IDEMPOTENCY_SCOPE, idempotency_key, &fingerprint).await?
+            idempotency::find_completed(self.repo.pool(), scope, idempotency_key, &fingerprint).await?
         {
             return Ok(PlaceOrderOutcome { status, body, replayed: true });
         }
@@ -126,7 +132,7 @@ impl OrderService {
             Err(e) => {
                 // A concurrent original may have completed meanwhile: honour it rather than failing the retry.
                 if let Some(Claim::Replay { status, body }) =
-                    idempotency::find_completed(self.repo.pool(), IDEMPOTENCY_SCOPE, idempotency_key, &fingerprint).await?
+                    idempotency::find_completed(self.repo.pool(), scope, idempotency_key, &fingerprint).await?
                 {
                     return Ok(PlaceOrderOutcome { status, body, replayed: true });
                 }
@@ -136,7 +142,7 @@ impl OrderService {
 
         // 3. Claim the key and write order + outbox + response atomically.
         let mut tx = self.repo.pool().begin().await?;
-        if let Claim::Replay { status, body } = idempotency::claim(&mut tx, IDEMPOTENCY_SCOPE, idempotency_key, &fingerprint).await? {
+        if let Claim::Replay { status, body } = idempotency::claim(&mut tx, scope, idempotency_key, &fingerprint).await? {
             tx.rollback().await?;
             return Ok(PlaceOrderOutcome { status, body, replayed: true });
         }
@@ -144,6 +150,7 @@ impl OrderService {
         let now = Utc::now();
         let order = Order {
             id: Uuid::new_v4(),
+            customer_id: Some(actor.user_id),
             status: OrderStatus::PriceLocked,
             customer_phone: cmd.customer_phone.clone(),
             shipping: ShippingAddress {
@@ -174,14 +181,16 @@ impl OrderService {
         outbox::enqueue(&mut tx, &event).await?;
 
         let body = serde_json::to_value(PlaceOrderResponse { order, event_id: event.id }).map_err(|_| AppError::Internal)?;
-        idempotency::complete(&mut tx, IDEMPOTENCY_SCOPE, idempotency_key, 201, &body).await?;
+        idempotency::complete(&mut tx, scope, idempotency_key, 201, &body).await?;
         tx.commit().await?;
 
         Ok(PlaceOrderOutcome { status: 201, body, replayed: false })
     }
 
-    pub async fn get_order(&self, id: Uuid) -> Result<Order, AppError> {
-        self.repo.find(id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))
+    pub async fn get_order(&self, actor: &Principal, id: Uuid) -> Result<Order, AppError> {
+        let order = self.repo.find(id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        policy::require_owner_or_admin(actor, order.customer_id, "سفارش یافت نشد")?;
+        Ok(order)
     }
 }
 

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/identity.user_registered.v1.json",
+  "title": "commerce.identity.user_registered.v1",
+  "description": "Emitted when a phone number signs in for the first time and a buyer account is created.",
+  "type": "object",
+  "required": [
+    "user_id",
+    "registered_at",
+    "method"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "registered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "otp",
+        "passkey"
+      ]
+    }
+  }
+}
