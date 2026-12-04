@@ -17,6 +17,25 @@ uuid = { version = "1.8", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+async-nats = "0.38"
+async-trait = "0.1"
+futures = "0.3"
+bytes = "1"
+sha2 = "0.10"
+hex = "0.4"
+
+[features]
+# Enables tests that require a real PostgreSQL (DATABASE_URL) and NATS JetStream (NATS_URL).
+integration = []
+
+[lib]
+name = "commerce_api"
+path = "src/lib.rs"
+
+[[bin]]
+name = "commerce-api"
+path = "src/main.rs"
 
 [dev-dependencies]
 tokio-test = "0.4"

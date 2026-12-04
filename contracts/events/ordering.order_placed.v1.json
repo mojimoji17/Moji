@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/ordering.order_placed.v1.json",
+  "title": "commerce.ordering.order_placed.v1",
+  "description": "Emitted in the same transaction that persists a new price-locked order.",
+  "type": "object",
+  "required": ["order_id", "total_tomans", "line_count", "seller_ids", "shipping_province", "price_lock_expires_at", "placed_at"],
+  "additionalProperties": false,
+  "properties": {
+    "order_id": { "type": "string", "format": "uuid" },
+    "total_tomans": { "type": "integer", "minimum": 1 },
+    "line_count": { "type": "integer", "minimum": 1, "maximum": 50 },
+    "seller_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 },
+    "shipping_province": { "type": "string" },
+    "price_lock_expires_at": { "type": "string", "format": "date-time" },
+    "placed_at": { "type": "string", "format": "date-time" }
+  }
+}

@@ -141,37 +141,52 @@ export const StructuredIntentSchema = z.object({
 });
 export type StructuredIntent = z.infer<typeof StructuredIntentSchema>;
 
-// Order & Price Lock Types
-export const PriceLockGuaranteeSchema = z.object({
+// Order & Price Lock Types (persistent ordering API, v1)
+export const PriceLockSchema = z.object({
   locked_at: z.string(),
   expires_at: z.string(),
-  guaranteed_total_tomans: z.number(),
-  inflation_buffer_absorbed_by_platform_tomans: z.number(),
-  price_freeze_policy: z.string(),
+  policy: z.string(),
 });
-export type PriceLockGuarantee = z.infer<typeof PriceLockGuaranteeSchema>;
+export type PriceLock = z.infer<typeof PriceLockSchema>;
+
+export const OrderLineSchema = z.object({
+  line_no: z.number(),
+  offer_id: z.string().uuid(),
+  product_id: z.string().uuid(),
+  seller_id: z.string().uuid(),
+  title: z.string(),
+  unit_price_tomans: z.number(),
+  quantity: z.number(),
+  line_total_tomans: z.number(),
+});
+export type OrderLine = z.infer<typeof OrderLineSchema>;
 
 export const OrderSchema = z.object({
-  id: z.string(),
-  solution_bundle_id: z.string(),
-  customer_phone: z.string(),
-  shipping_province: z.string(),
-  total_amount: MoneySchema,
+  id: z.string().uuid(),
   status: z.string(),
-  price_lock: PriceLockGuaranteeSchema,
-  idempotency_key: z.string(),
+  customer_phone: z.string(),
+  shipping: z.object({ province: z.string(), city: z.string(), address: z.string() }),
+  lines: z.array(OrderLineSchema),
+  subtotal_tomans: z.number(),
+  total_tomans: z.number(),
+  price_lock: PriceLockSchema,
   created_at: z.string(),
 });
 export type Order = z.infer<typeof OrderSchema>;
 
 export const OrderCreationResultSchema = z.object({
   order: OrderSchema,
-  outbox_event_id: z.string(),
-  outbox_status: z.string(),
-  payment_url_simulation: z.string(),
-  message: z.string(),
+  event_id: z.string().uuid(),
 });
 export type OrderCreationResult = z.infer<typeof OrderCreationResultSchema>;
+
+export const ProblemDetailsSchema = z.object({
+  type: z.string().optional(),
+  status: z.number(),
+  title: z.string(),
+  detail: z.string(),
+});
+export type ProblemDetails = z.infer<typeof ProblemDetailsSchema>;
 
 // Project Commerce Types (Phase 2)
 export const ProjectCategorySchema = z.enum([

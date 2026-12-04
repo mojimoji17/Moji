@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use crate::shared::types::Money;
+
+pub const MAX_LINES: usize = 50;
+pub const MAX_QUANTITY: i32 = 100;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -14,55 +16,109 @@ pub enum OrderStatus {
     Delivered,
     Disputed,
     Cancelled,
+    PriceLockExpired,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PriceLockGuarantee {
-    pub locked_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub guaranteed_total_tomans: i64,
-    pub inflation_buffer_absorbed_by_platform_tomans: i64,
-    pub price_freeze_policy: String,
+impl OrderStatus {
+    pub fn as_db(&self) -> &'static str {
+        match self {
+            OrderStatus::PriceLocked => "PRICE_LOCKED",
+            OrderStatus::PaymentPending => "PAYMENT_PENDING",
+            OrderStatus::Paid => "PAID",
+            OrderStatus::FulfillmentProcessing => "FULFILLMENT_PROCESSING",
+            OrderStatus::Shipped => "SHIPPED",
+            OrderStatus::Delivered => "DELIVERED",
+            OrderStatus::Disputed => "DISPUTED",
+            OrderStatus::Cancelled => "CANCELLED",
+            OrderStatus::PriceLockExpired => "PRICE_LOCK_EXPIRED",
+        }
+    }
+
+    pub fn from_db(s: &str) -> Option<Self> {
+        Some(match s {
+            "PRICE_LOCKED" => OrderStatus::PriceLocked,
+            "PAYMENT_PENDING" => OrderStatus::PaymentPending,
+            "PAID" => OrderStatus::Paid,
+            "FULFILLMENT_PROCESSING" => OrderStatus::FulfillmentProcessing,
+            "SHIPPED" => OrderStatus::Shipped,
+            "DELIVERED" => OrderStatus::Delivered,
+            "DISPUTED" => OrderStatus::Disputed,
+            "CANCELLED" => OrderStatus::Cancelled,
+            "PRICE_LOCK_EXPIRED" => OrderStatus::PriceLockExpired,
+            _ => return None,
+        })
+    }
 }
 
+/// Client request. Prices are NEVER accepted from the client: they come from the Catalog PriceBook.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CreateOrderCommand {
-    pub solution_bundle_id: Uuid,
-    pub customer_phone: String,
-    pub customer_province: String,
-    pub customer_city: String,
-    pub delivery_address: String,
-    pub idempotency_key: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OrderPlacedEventPayload {
-    pub order_id: Uuid,
-    pub bundle_id: Uuid,
-    pub total_amount_tomans: i64,
-    pub customer_phone: String,
-    pub idempotency_key: String,
-    pub price_lock_expires_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Order {
-    pub id: Uuid,
-    pub solution_bundle_id: Uuid,
+pub struct PlaceOrderCommand {
+    pub lines: Vec<OrderLineRequest>,
     pub customer_phone: String,
     pub shipping_province: String,
-    pub total_amount: Money,
+    pub shipping_city: String,
+    pub delivery_address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderLineRequest {
+    pub offer_id: Uuid,
+    pub quantity: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OrderLine {
+    pub line_no: i32,
+    pub offer_id: Uuid,
+    pub product_id: Uuid,
+    pub seller_id: Uuid,
+    pub title: String,
+    pub unit_price_tomans: i64,
+    pub quantity: i32,
+    pub line_total_tomans: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PriceLock {
+    pub locked_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub policy: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ShippingAddress {
+    pub province: String,
+    pub city: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Order {
+    pub id: Uuid,
     pub status: OrderStatus,
-    pub price_lock: PriceLockGuarantee,
-    pub idempotency_key: String,
+    pub customer_phone: String,
+    pub shipping: ShippingAddress,
+    pub lines: Vec<OrderLine>,
+    pub subtotal_tomans: i64,
+    pub total_tomans: i64,
+    pub price_lock: PriceLock,
     pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OrderCreationResult {
+pub struct PlaceOrderResponse {
     pub order: Order,
-    pub outbox_event_id: Uuid,
-    pub outbox_status: String,
-    pub payment_url_simulation: String,
-    pub message: String,
+    pub event_id: Uuid,
+}
+
+/// Event payload: `commerce.ordering.order_placed.v1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderPlacedV1 {
+    pub order_id: Uuid,
+    pub total_tomans: i64,
+    pub line_count: usize,
+    pub seller_ids: Vec<Uuid>,
+    pub shipping_province: String,
+    pub price_lock_expires_at: DateTime<Utc>,
+    pub placed_at: DateTime<Utc>,
 }

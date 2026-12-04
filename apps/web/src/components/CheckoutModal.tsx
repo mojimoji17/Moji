@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { placeSolutionOrder } from "../lib/api";
+import React, { useRef, useState } from "react";
+import { ApiError, placeOrder } from "../lib/api";
 import { BundleProposal, OrderCreationResult } from "../lib/types";
 
 interface CheckoutModalProps {
@@ -11,27 +11,35 @@ interface CheckoutModalProps {
 }
 
 export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
-  const [phone, setPhone] = useState("09123456789");
-  const [province, setProvince] = useState("تهران");
-  const [address, setAddress] = useState("خیابان آزادی، بعد از دانشگاه شریف، پلاک ۱۲");
+  const [phone, setPhone] = useState("");
+  const [province, setProvince] = useState("");
+  const [city, setCity] = useState("");
+  const [address, setAddress] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderCreationResult | null>(null);
+  // One key per checkout attempt: retries after a network error reuse it, so the order is never duplicated.
+  const idempotencyKey = useRef<string>(crypto.randomUUID());
 
   if (!isOpen) return null;
 
   const handlePlaceOrder = async () => {
     setSubmitting(true);
+    setError(null);
     try {
-      const idempotencyKey = `ORD-IDEM-${bundle.bundle_id.slice(0, 8)}-${Date.now()}`;
-      const res = await placeSolutionOrder({
-        solution_bundle_id: bundle.bundle_id,
-        customer_phone: phone,
-        customer_province: province,
-        customer_city: province,
-        delivery_address: address,
-        idempotency_key: idempotencyKey,
-      });
+      const res = await placeOrder(
+        {
+          lines: bundle.items.map((item) => ({ offer_id: item.item_id, quantity: 1 })),
+          customer_phone: phone,
+          shipping_province: province,
+          shipping_city: city,
+          delivery_address: address,
+        },
+        idempotencyKey.current
+      );
       setOrderResult(res);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "ثبت سفارش ناموفق بود. دوباره تلاش کنید.");
     } finally {
       setSubmitting(false);
     }
@@ -56,30 +64,28 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
             <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-center">
               <span className="text-3xl block mb-2">✅</span>
               <h3 className="text-base font-bold text-emerald-300 mb-1">سفارش راه‌حل با موفقیت ثبت شد</h3>
-              <p className="text-xs text-slate-300">{orderResult.message}</p>
+              <p className="text-xs text-slate-300">{orderResult.order.price_lock.policy}</p>
             </div>
 
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs font-mono">
+            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
-                <span>شناسه سفارش:</span>
-                <span className="text-indigo-400">{orderResult.order.id}</span>
+                <span>شماره سفارش:</span>
+                <span className="font-mono text-indigo-400">{orderResult.order.id.slice(0, 8)}</span>
               </div>
+              {orderResult.order.lines.map((line) => (
+                <div key={line.line_no} className="flex justify-between text-slate-300">
+                  <span>{line.title} × {line.quantity.toLocaleString("fa-IR")}</span>
+                  <span>{line.line_total_tomans.toLocaleString("fa-IR")} تومان</span>
+                </div>
+              ))}
               <div className="flex justify-between text-slate-400">
-                <span>کلید یکتایی (Idempotency):</span>
-                <span className="text-slate-300">{orderResult.order.idempotency_key}</span>
+                <span>قفل قیمت تا:</span>
+                <span>{new Date(orderResult.order.price_lock.expires_at).toLocaleTimeString("fa-IR")}</span>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>رویداد دامین در Outbox:</span>
-                <span className="text-emerald-400">{orderResult.outbox_event_id}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>وضعیت صف NATS JetStream:</span>
-                <span className="text-emerald-400">{orderResult.outbox_status}</span>
-              </div>
-              <div className="flex justify-between text-slate-400 border-t border-slate-800 pt-2 font-sans font-bold">
+              <div className="flex justify-between border-t border-slate-800 pt-2 font-bold">
                 <span className="text-white">مبلغ نهایی پرداخت:</span>
                 <span className="text-emerald-300 text-sm">
-                  {orderResult.order.total_amount.amount_in_tomans.toLocaleString("fa-IR")} تومان
+                  {orderResult.order.total_tomans.toLocaleString("fa-IR")} تومان
                 </span>
               </div>
             </div>
@@ -129,9 +135,34 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
                 <input
                   type="text"
                   value={phone}
+                  inputMode="tel"
+                  placeholder="09123456789"
                   onChange={(e) => setPhone(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono text-left text-xs focus:outline-none focus:border-indigo-500"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 mb-1">استان:</label>
+                  <input
+                    type="text"
+                    value={province}
+                    onChange={(e) => setProvince(e.target.value)}
+                    placeholder="تهران"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">شهر:</label>
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="تهران"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
               </div>
 
               <div>
@@ -144,6 +175,12 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
                 />
               </div>
             </div>
+
+            {error && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
+                {error}
+              </div>
+            )}
 
             <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
               <button
@@ -160,7 +197,7 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
                 {submitting ? (
                   <>
                     <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>در حال ایجاد سفارش و صف‌بندی Outbox...</span>
+                    <span>در حال ثبت سفارش...</span>
                   </>
                 ) : (
                   <span>قفل قیمت و تأیید نهایی سفارش ←</span>

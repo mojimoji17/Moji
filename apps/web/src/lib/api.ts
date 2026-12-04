@@ -8,6 +8,8 @@ import {
   InflationHedgingReport,
   IngestionBatchSummary,
   InstallmentSimulationResponse,
+  OrderCreationResultSchema,
+  ProblemDetailsSchema,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -322,57 +324,44 @@ export async function parseNaturalIntent(
   };
 }
 
-export async function placeSolutionOrder(payload: {
-  solution_bundle_id: string;
-  customer_phone: string;
-  customer_province: string;
-  customer_city: string;
-  delivery_address: string;
-  idempotency_key: string;
-}): Promise<OrderCreationResult> {
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/**
+ * Places an order on the persistent Ordering API.
+ * Prices are computed server-side from the catalog; the client only sends offers and quantities.
+ * No client-side fallback: a failure is surfaced to the user as-is.
+ */
+export async function placeOrder(
+  payload: {
+    lines: { offer_id: string; quantity: number }[];
+    customer_phone: string;
+    shipping_province: string;
+    shipping_city: string;
+    delivery_address: string;
+  },
+  idempotencyKey: string
+): Promise<OrderCreationResult> {
+  let res: Response;
   try {
-    const res = await fetch(`${API_BASE}/api/v1/orders`, {
+    res = await fetch(`${API_BASE}/api/v1/orders`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Idempotency-Key": payload.idempotency_key,
-      },
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(payload),
     });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (_e) {
-    // Client-side fallback
+  } catch {
+    throw new ApiError(0, "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
   }
-
-  const now = new Date();
-  const expires = new Date(now.getTime() + 30 * 60 * 1000);
-  const orderId = "ord-" + Math.random().toString(36).substring(2, 9);
-
-  return {
-    order: {
-      id: orderId,
-      solution_bundle_id: payload.solution_bundle_id,
-      customer_phone: payload.customer_phone,
-      shipping_province: payload.customer_province,
-      total_amount: { amount_in_tomans: 19_400_000 },
-      status: "PRICE_LOCKED",
-      price_lock: {
-        locked_at: now.toISOString(),
-        expires_at: expires.toISOString(),
-        guaranteed_total_tomans: 19_400_000,
-        inflation_buffer_absorbed_by_platform_tomans: 600_000,
-        price_freeze_policy: "تضمین ثبات قیمت ۳۰ دقیقه‌ای در برابر نوسانات بازار و دلار",
-      },
-      idempotency_key: payload.idempotency_key,
-      created_at: now.toISOString(),
-    },
-    outbox_event_id: "evt-outbox-" + Math.random().toString(36).substring(2, 9),
-    outbox_status: "QUEUED_FOR_NATS_JETSTREAM",
-    payment_url_simulation: `/checkout/gateway/${orderId}`,
-    message: "سفارش با قفل قیمت تورمی ثبت و رویداد دامین در Transactional Outbox قرار گرفت.",
-  };
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const problem = ProblemDetailsSchema.safeParse(body);
+    throw new ApiError(res.status, problem.success ? problem.data.detail : "ثبت سفارش ناموفق بود.");
+  }
+  return OrderCreationResultSchema.parse(body);
 }
 
 export async function fetchProjects(): Promise<CommerceProject[]> {

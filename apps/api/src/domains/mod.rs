@@ -1,6 +1,7 @@
 pub mod decision;
 pub mod trust;
 pub mod budget;
+pub mod catalog;
 pub mod bundle;
 pub mod compatibility;
 pub mod knowledge;

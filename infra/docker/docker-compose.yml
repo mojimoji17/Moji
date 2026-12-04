@@ -13,8 +13,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ../sql/001_init_schema.sql:/docker-entrypoint-initdb.d/001_init_schema.sql:ro
-      - ../sql/002_seed_data.sql:/docker-entrypoint-initdb.d/002_seed_data.sql:ro
+      # Schema is managed by versioned migrations in apps/api/migrations (applied by the API at startup).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d commerce_os"]
       interval: 10s
@@ -46,6 +45,24 @@ services:
     command: ["-js", "-m", "8222"]
     volumes:
       - nats_data:/data
+
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    container_name: moji-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/commerce_os
+      NATS_URL: nats://nats:4222
+      RUST_LOG: info,commerce_api=info
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
 
 volumes:
   postgres_data:

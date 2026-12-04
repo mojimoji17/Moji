@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/catalog.offer_stock_changed.v1.json",
+  "title": "commerce.catalog.offer_stock_changed.v1",
+  "description": "Emitted when a seller offer's verified stock quantity changes. Feeds inventory freshness KPIs.",
+  "type": "object",
+  "required": ["offer_id", "new_quantity", "verified_at"],
+  "additionalProperties": false,
+  "properties": {
+    "offer_id": { "type": "string", "format": "uuid" },
+    "previous_quantity": { "type": ["integer", "null"] },
+    "new_quantity": { "type": "integer", "minimum": 0 },
+    "verified_at": { "type": "string", "format": "date-time" }
+  }
+}

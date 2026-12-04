@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/catalog.offer_price_changed.v1.json",
+  "title": "commerce.catalog.offer_price_changed.v1",
+  "description": "Emitted when a seller offer is created or its price changes. Feeds price-history, alerts and Trust (price stability).",
+  "type": "object",
+  "required": ["offer_id", "product_id", "seller_id", "new_price_tomans", "changed_at"],
+  "additionalProperties": false,
+  "properties": {
+    "offer_id": { "type": "string", "format": "uuid" },
+    "product_id": { "type": "string", "format": "uuid" },
+    "seller_id": { "type": "string", "format": "uuid" },
+    "previous_price_tomans": { "type": ["integer", "null"] },
+    "new_price_tomans": { "type": "integer", "minimum": 1 },
+    "change_pct": { "type": ["number", "null"], "description": "Percent change vs previous price, 2 decimals." },
+    "changed_at": { "type": "string", "format": "date-time" }
+  }
+}

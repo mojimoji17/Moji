@@ -1,0 +1,141 @@
+use chrono::{DateTime, Utc};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::model::{Order, OrderLine, OrderStatus, PriceLock, ShippingAddress};
+
+/// Ordering-specific repository. Owns only the `ordering` schema.
+#[derive(Clone)]
+pub struct OrderRepository {
+    pool: PgPool,
+}
+
+#[derive(sqlx::FromRow)]
+struct OrderRow {
+    id: Uuid,
+    status: String,
+    customer_phone: String,
+    shipping_province: String,
+    shipping_city: String,
+    delivery_address: String,
+    subtotal_tomans: i64,
+    total_tomans: i64,
+    price_locked_at: DateTime<Utc>,
+    price_lock_expires_at: DateTime<Utc>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct LineRow {
+    line_no: i32,
+    offer_id: Uuid,
+    product_id: Uuid,
+    seller_id: Uuid,
+    title_snapshot: String,
+    unit_price_tomans: i64,
+    quantity: i32,
+    line_total_tomans: i64,
+}
+
+pub const PRICE_LOCK_POLICY: &str =
+    "قیمت هر قلم در لحظه ثبت سفارش از کاتالوگ خوانده و تا پایان مهلت قفل قیمت ثابت می‌ماند؛ تغییر قیمت فروشنده پس از ثبت، روی این سفارش اثری ندارد.";
+
+impl OrderRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    pub async fn insert(conn: &mut PgConnection, order: &Order, idempotency_key: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO ordering.orders (id, customer_phone, shipping_province, shipping_city, delivery_address,
+                status, subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, idempotency_key, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)",
+        )
+        .bind(order.id)
+        .bind(&order.customer_phone)
+        .bind(&order.shipping.province)
+        .bind(&order.shipping.city)
+        .bind(&order.shipping.address)
+        .bind(order.status.as_db())
+        .bind(order.subtotal_tomans)
+        .bind(order.total_tomans)
+        .bind(order.price_lock.locked_at)
+        .bind(order.price_lock.expires_at)
+        .bind(idempotency_key)
+        .bind(order.created_at)
+        .execute(&mut *conn)
+        .await?;
+
+        for line in &order.lines {
+            sqlx::query(
+                "INSERT INTO ordering.order_lines (order_id, line_no, offer_id, product_id, seller_id, title_snapshot,
+                    unit_price_tomans, quantity, line_total_tomans)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            )
+            .bind(order.id)
+            .bind(line.line_no)
+            .bind(line.offer_id)
+            .bind(line.product_id)
+            .bind(line.seller_id)
+            .bind(&line.title)
+            .bind(line.unit_price_tomans)
+            .bind(line.quantity)
+            .bind(line.line_total_tomans)
+            .execute(&mut *conn)
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn find(&self, id: Uuid) -> Result<Option<Order>, sqlx::Error> {
+        let Some(row) = sqlx::query_as::<_, OrderRow>(
+            "SELECT id, status, customer_phone, shipping_province, shipping_city, delivery_address,
+                    subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, created_at
+               FROM ordering.orders WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+
+        let lines = sqlx::query_as::<_, LineRow>(
+            "SELECT line_no, offer_id, product_id, seller_id, title_snapshot, unit_price_tomans, quantity, line_total_tomans
+               FROM ordering.order_lines WHERE order_id = $1 ORDER BY line_no",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let status = OrderStatus::from_db(&row.status)
+            .ok_or_else(|| sqlx::Error::Decode(format!("unknown order status {}", row.status).into()))?;
+        Ok(Some(Order {
+            id: row.id,
+            status,
+            customer_phone: row.customer_phone,
+            shipping: ShippingAddress { province: row.shipping_province, city: row.shipping_city, address: row.delivery_address },
+            lines: lines
+                .into_iter()
+                .map(|l| OrderLine {
+                    line_no: l.line_no,
+                    offer_id: l.offer_id,
+                    product_id: l.product_id,
+                    seller_id: l.seller_id,
+                    title: l.title_snapshot,
+                    unit_price_tomans: l.unit_price_tomans,
+                    quantity: l.quantity,
+                    line_total_tomans: l.line_total_tomans,
+                })
+                .collect(),
+            subtotal_tomans: row.subtotal_tomans,
+            total_tomans: row.total_tomans,
+            price_lock: PriceLock { locked_at: row.price_locked_at, expires_at: row.price_lock_expires_at, policy: PRICE_LOCK_POLICY.into() },
+            created_at: row.created_at,
+        }))
+    }
+}
