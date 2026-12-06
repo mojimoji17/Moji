@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/ordering.order_refund_pending.v1.json",
+  "title": "commerce.ordering.order_refund_pending.v1",
+  "description": "Money arrived for an order that can no longer be delivered; the order awaits refund.",
+  "type": "object",
+  "required": [
+    "order_id",
+    "payment_ref",
+    "previous_status",
+    "reason",
+    "total_tomans",
+    "detected_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_ref": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_status": {
+      "type": "string",
+      "enum": [
+        "PRICE_LOCKED",
+        "PAYMENT_PENDING"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "total_tomans": {
+      "type": "integer"
+    },
+    "detected_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

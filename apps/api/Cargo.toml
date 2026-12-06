@@ -35,6 +35,8 @@ rand = "0.8"
 hmac = "0.12"
 subtle = "2.6"
 url = "2"
+# Payment gateways (outbound HTTPS; rustls, no OpenSSL dependency)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [features]
 # Enables tests that require a real PostgreSQL (DATABASE_URL) and NATS JetStream (NATS_URL).

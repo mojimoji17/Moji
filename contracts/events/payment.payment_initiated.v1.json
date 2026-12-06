@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/payment.payment_initiated.v1.json",
+  "title": "commerce.payment.payment_initiated.v1",
+  "description": "A bank gateway session was opened; price and stock are held until window_ends_at.",
+  "type": "object",
+  "required": [
+    "attempt_id",
+    "order_id",
+    "provider",
+    "amount_rials",
+    "window_ends_at",
+    "initiated_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "amount_rials": {
+      "type": "integer"
+    },
+    "window_ends_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "initiated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/payment.payment_captured.v1.json",
+  "title": "commerce.payment.payment_captured.v1",
+  "description": "Money was verified server-side with the gateway and the order is PAID in the same transaction.",
+  "type": "object",
+  "required": [
+    "attempt_id",
+    "order_id",
+    "provider",
+    "amount_rials",
+    "ref_id",
+    "captured_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "amount_rials": {
+      "type": "integer"
+    },
+    "ref_id": {
+      "type": "string"
+    },
+    "card_pan_masked": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fee_rials": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

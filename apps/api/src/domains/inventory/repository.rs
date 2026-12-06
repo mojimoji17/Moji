@@ -185,4 +185,35 @@ impl InventoryRepository {
         .fetch_optional(conn)
         .await
     }
+
+    /// Moves a HELD reservation's deadline later (never earlier). Returns false when it is not HELD.
+    pub async fn extend(conn: &mut PgConnection, id: Uuid, until: DateTime<Utc>) -> Result<bool, sqlx::Error> {
+        let r = sqlx::query("UPDATE inventory.reservations SET expires_at = GREATEST(expires_at, $2) WHERE id = $1 AND status = 'HELD'")
+            .bind(id)
+            .bind(until)
+            .execute(conn)
+            .await?;
+        Ok(r.rows_affected() == 1)
+    }
+
+    /// Read-only commit preview: the reservation row and, per line, the seller's current on-hand.
+    pub async fn commit_preview(conn: &mut PgConnection, id: Uuid) -> Result<Option<(String, DateTime<Utc>, Vec<(Uuid, i32, i32)>)>, sqlx::Error> {
+        let Some((status, expires_at)) =
+            sqlx::query_as::<_, (String, DateTime<Utc>)>("SELECT status, expires_at FROM inventory.reservations WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?
+        else {
+            return Ok(None);
+        };
+        let lines = sqlx::query_as::<_, (Uuid, i32, i32)>(
+            "SELECT l.offer_id, l.quantity, s.on_hand FROM inventory.reservation_lines l
+               JOIN inventory.stock_levels s ON s.offer_id = l.offer_id
+              WHERE l.reservation_id = $1 ORDER BY l.offer_id",
+        )
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        Ok(Some((status, expires_at, lines)))
+    }
 }

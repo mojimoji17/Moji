@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/payment.payment_failed.v1.json",
+  "title": "commerce.payment.payment_failed.v1",
+  "description": "The attempt ended without capturing money. NOT_VERIFIED: deliberately not captured (order could not take it); the bank returns any debit by itself.",
+  "type": "object",
+  "required": [
+    "attempt_id",
+    "order_id",
+    "provider",
+    "status",
+    "reason",
+    "failed_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "FAILED",
+        "NOT_VERIFIED",
+        "EXPIRED"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "provider_code": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

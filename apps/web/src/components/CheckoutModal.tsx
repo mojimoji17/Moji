@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { ApiError, cancelOrder, placeOrder } from "../lib/api";
+import { ApiError, cancelOrder, initiatePayment, placeOrder } from "../lib/api";
 import { BundleProposal, OrderCreationResult } from "../lib/types";
 
 interface CheckoutModalProps {
@@ -23,6 +23,9 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
   const [cancelError, setCancelError] = useState<string | null>(null);
   // One key per checkout attempt: retries after a network error reuse it, so the order is never duplicated.
   const idempotencyKey = useRef<string>(crypto.randomUUID());
+  const paymentKey = useRef<string>(crypto.randomUUID());
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -61,6 +64,21 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
       setCancelError(e instanceof ApiError ? e.message : "لغو سفارش ناموفق بود. دوباره تلاش کنید.");
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handlePay = async () => {
+    if (!orderResult) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      const session = await initiatePayment(orderResult.order.id, paymentKey.current);
+      window.location.assign(session.redirect_url);
+    } catch (e) {
+      setPayError(e instanceof ApiError ? e.message : "اتصال به درگاه پرداخت ناموفق بود. دوباره تلاش کنید.");
+      // A definitive refusal will not change on retry with the same key; a network error might.
+      if (e instanceof ApiError && e.status !== 0) paymentKey.current = crypto.randomUUID();
+      setPaying(false);
     }
   };
 
@@ -121,6 +139,22 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
                 </span>
               </div>
             </div>
+
+            {isOpenOrder && (
+              <button
+                onClick={handlePay}
+                disabled={paying}
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-xl text-sm font-bold text-white transition-colors shadow-lg shadow-emerald-600/30"
+              >
+                {paying ? "در حال انتقال به درگاه بانک…" : `پرداخت آنلاین ${orderResult.order.total_tomans.toLocaleString("fa-IR")} تومان`}
+              </button>
+            )}
+
+            {payError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
+                {payError}
+              </div>
+            )}
 
             {cancelError && (
               <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">

@@ -10,6 +10,10 @@ import {
   InstallmentSimulationResponse,
   OrderCreationResultSchema,
   OrderSchema,
+  PaymentInitiated,
+  PaymentInitiatedSchema,
+  PaymentResult,
+  PaymentResultSchema,
   ProblemDetailsSchema,
 } from "./types";
 
@@ -386,6 +390,50 @@ export async function cancelOrder(orderId: string): Promise<Order> {
     throw new ApiError(res.status, problem.success ? problem.data.detail : "لغو سفارش ناموفق بود.");
   }
   return OrderSchema.parse(body);
+}
+
+async function postJson(path: string, init: RequestInit, fallback: string, unauthorized: string): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { method: "POST", ...init });
+  } catch {
+    throw new ApiError(0, "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const problem = ProblemDetailsSchema.safeParse(body);
+    if (res.status === 401) throw new ApiError(401, unauthorized);
+    throw new ApiError(res.status, problem.success ? problem.data.detail : fallback);
+  }
+  return body;
+}
+
+/**
+ * Opens a bank gateway session for the order. Price and stock stay held while the buyer pays.
+ * Reuse the same key when retrying after a network error: the same session comes back.
+ */
+export async function initiatePayment(orderId: string, idempotencyKey: string): Promise<PaymentInitiated> {
+  const body = await postJson(
+    `/api/v1/orders/${encodeURIComponent(orderId)}/payments`,
+    { headers: { "Idempotency-Key": idempotencyKey } },
+    "اتصال به درگاه پرداخت ناموفق بود.",
+    "برای پرداخت ابتدا وارد حساب کاربری شوید."
+  );
+  return PaymentInitiatedSchema.parse(body);
+}
+
+/**
+ * Reports the buyer's return from the gateway. The server verifies with the bank; the gateway's own
+ * status parameter is passed only as a hint. Safe to repeat (page refresh, double submit).
+ */
+export async function completePayment(provider: string, authority: string, status: string | null): Promise<PaymentResult> {
+  const body = await postJson(
+    `/api/v1/payments/${encodeURIComponent(provider)}/return`,
+    { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ authority, status }) },
+    "بررسی نتیجه پرداخت ناموفق بود.",
+    "بررسی نتیجه پرداخت ناموفق بود."
+  );
+  return PaymentResultSchema.parse(body);
 }
 
 export async function fetchProjects(): Promise<CommerceProject[]> {

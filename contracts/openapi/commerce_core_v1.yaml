@@ -134,7 +134,8 @@ paths:
     post:
       summary: Cancel an open order and release its reserved stock
       description: |
-        Owner or admin only (others get 404). Allowed while PRICE_LOCKED or PAYMENT_PENDING.
+        Owner or admin only (others get 404). Allowed while PRICE_LOCKED, and while PAYMENT_PENDING only after
+        the payment window has ended (409 while the buyer may still be paying at the bank).
         Naturally idempotent: cancelling a CANCELLED order returns it unchanged (200).
         Emits ordering.order_cancelled and inventory.reservation_released in the same transaction.
       parameters:
@@ -144,8 +145,72 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/orders/{id}/payments:
+    post:
+      summary: Open a bank gateway session for the order (redirect the buyer to redirect_url)
+      description: |
+        Owner only (others get 404). Requires Idempotency-Key; a replay returns the same session with
+        `Idempotent-Replayed: true`. Moves the order to PAYMENT_PENDING and keeps price and stock until
+        window_ends_at. At most 5 attempts per order. Emits payment.payment_initiated.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 128 } }
+      responses:
+        "201": { description: Session opened, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentInitiated" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/v1/payments/{provider}/return:
+    post:
+      summary: Report the buyer's return from the gateway and get the verified outcome
+      description: |
+        Public (the buyer may return with an expired session). The gateway's status parameter is a hint only:
+        the outcome comes from server-side verification with the amount from our records, done only after the
+        order is confirmed deliverable. Idempotent and concurrency-safe; settled attempts answer from records.
+        VERIFYING means the bank did not answer yet: poll again; a reconciler finishes it regardless.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [zarinpal] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authority]
+              properties:
+                authority: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9]+$" }
+                status: { type: string, nullable: true, description: Gateway hint (OK/NOK); never trusted }
+      responses:
+        "200": { description: Outcome, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentResult" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
 components:
   schemas:
+    PaymentInitiated:
+      type: object
+      required: [attempt_id, order_id, provider, redirect_url, amount_tomans, window_ends_at]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        provider: { type: string }
+        redirect_url: { type: string, format: uri }
+        amount_tomans: { type: integer }
+        window_ends_at: { type: string, format: date-time }
+    PaymentResult:
+      type: object
+      required: [attempt_id, order_id, status, amount_tomans, message]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, VERIFYING, CAPTURED, REFUND_REQUIRED, NOT_VERIFIED, FAILED, EXPIRED] }
+        amount_tomans: { type: integer }
+        ref_id: { type: string, nullable: true, description: Bank reference (کد پیگیری) }
+        card_pan_masked: { type: string, nullable: true, example: "603799******1234" }
+        message: { type: string, description: Buyer-facing Persian explanation }
     Offer:
       type: object
       required: [id, product_id, seller_id, product_title, price_tomans, stock_quantity, reserved_quantity, available_quantity, version]

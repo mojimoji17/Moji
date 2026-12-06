@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/payment.payment_refund_required.v1.json",
+  "title": "commerce.payment.payment_refund_required.v1",
+  "description": "Money was captured but the order cannot take it (stock gone, or already paid by another attempt). A refund is owed to the buyer.",
+  "type": "object",
+  "required": [
+    "attempt_id",
+    "order_id",
+    "provider",
+    "amount_rials",
+    "ref_id",
+    "reason",
+    "detected_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "amount_rials": {
+      "type": "integer"
+    },
+    "ref_id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "detected_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

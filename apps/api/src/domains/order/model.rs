@@ -11,6 +11,8 @@ pub enum OrderStatus {
     PriceLocked,
     PaymentPending,
     Paid,
+    /// Money was captured but the order could not take it (stock gone, order closed): refund owed.
+    RefundPending,
     FulfillmentProcessing,
     Shipped,
     Delivered,
@@ -25,6 +27,7 @@ impl OrderStatus {
             OrderStatus::PriceLocked => "PRICE_LOCKED",
             OrderStatus::PaymentPending => "PAYMENT_PENDING",
             OrderStatus::Paid => "PAID",
+            OrderStatus::RefundPending => "REFUND_PENDING",
             OrderStatus::FulfillmentProcessing => "FULFILLMENT_PROCESSING",
             OrderStatus::Shipped => "SHIPPED",
             OrderStatus::Delivered => "DELIVERED",
@@ -39,6 +42,7 @@ impl OrderStatus {
             "PRICE_LOCKED" => OrderStatus::PriceLocked,
             "PAYMENT_PENDING" => OrderStatus::PaymentPending,
             "PAID" => OrderStatus::Paid,
+            "REFUND_PENDING" => OrderStatus::RefundPending,
             "FULFILLMENT_PROCESSING" => OrderStatus::FulfillmentProcessing,
             "SHIPPED" => OrderStatus::Shipped,
             "DELIVERED" => OrderStatus::Delivered,
@@ -108,6 +112,11 @@ pub struct Order {
     /// Held until payment commits it, the customer cancels, or the price lock expires.
     #[serde(default)]
     pub reservation_id: Option<Uuid>,
+    /// While PAYMENT_PENDING: price and stock are kept for the buyer at the gateway until this moment.
+    #[serde(default)]
+    pub payment_window_ends_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub paid_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -140,10 +149,14 @@ pub struct OrderPlacedV1 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderCancelledV1 {
     pub order_id: Uuid,
+    /// The acting user; the nil UUID when the system cancelled (e.g. stock no longer deliverable).
     pub cancelled_by: Uuid,
     pub previous_status: OrderStatus,
     pub reservation_id: Option<Uuid>,
     pub cancelled_at: DateTime<Utc>,
+    /// Additive (v1-compatible): why the system cancelled. Absent for customer cancellations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Event payload: `commerce.ordering.order_price_lock_expired.v1`.
@@ -153,4 +166,25 @@ pub struct OrderPriceLockExpiredV1 {
     pub reservation_id: Option<Uuid>,
     pub price_lock_expires_at: DateTime<Utc>,
     pub expired_at: DateTime<Utc>,
+}
+
+/// Event payload: `commerce.ordering.order_paid.v1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderPaidV1 {
+    pub order_id: Uuid,
+    pub payment_ref: Uuid,
+    pub total_tomans: i64,
+    pub reservation_id: Option<Uuid>,
+    pub paid_at: DateTime<Utc>,
+}
+
+/// Event payload: `commerce.ordering.order_refund_pending.v1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderRefundPendingV1 {
+    pub order_id: Uuid,
+    pub payment_ref: Uuid,
+    pub previous_status: OrderStatus,
+    pub reason: String,
+    pub total_tomans: i64,
+    pub detected_at: DateTime<Utc>,
 }

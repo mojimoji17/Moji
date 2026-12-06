@@ -1,8 +1,11 @@
-use chrono::{Duration, Utc};
+use async_trait::async_trait;
+use chrono::{DateTime, Duration, Utc};
+use sqlx::PgConnection;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use super::contract::{OrderPayments, PayableOrder, SettleOutcome, Settleability};
 use super::model::*;
 use super::repository::{OrderRepository, PRICE_LOCK_POLICY};
 use crate::domains::catalog::contract::{OfferQuote, PriceBook};
@@ -197,6 +200,8 @@ impl OrderService {
             total_tomans: subtotal, // shipping & fees are added by Fulfillment/Pricing in later slices
             price_lock: PriceLock { locked_at: now, expires_at, policy: PRICE_LOCK_POLICY.into() },
             reservation_id: Some(reservation_id),
+            payment_window_ends_at: None,
+            paid_at: None,
             created_at: now,
         };
 
@@ -237,11 +242,15 @@ impl OrderService {
             return Err(AppError::Conflict("این سفارش در وضعیت فعلی قابل لغو نیست".into()));
         }
         let now = Utc::now();
+        // While the buyer may be paying at the gateway, cancelling would release stock under money in flight.
+        if status == OrderStatus::PaymentPending && state.payment_window_ends_at.is_some_and(|w| w > now) {
+            return Err(AppError::Conflict("پرداخت این سفارش در جریان است؛ پس از نتیجه پرداخت می‌توانید آن را لغو کنید".into()));
+        }
         OrderRepository::close(&mut tx, id, OrderStatus::Cancelled, "cancelled_by_customer", now).await?;
         if let Some(rid) = state.reservation_id {
             self.reservations.release(&mut tx, rid, ReleaseReason::Cancelled).await?;
         }
-        let payload = OrderCancelledV1 { order_id: id, cancelled_by: actor.user_id, previous_status: status, reservation_id: state.reservation_id, cancelled_at: now };
+        let payload = OrderCancelledV1 { order_id: id, cancelled_by: actor.user_id, previous_status: status, reservation_id: state.reservation_id, cancelled_at: now, reason: None };
         let event = NewOutboxEvent::new("ordering", id, "order_cancelled", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
         outbox::enqueue(&mut tx, &event).await?;
         tx.commit().await?;
@@ -281,6 +290,160 @@ impl OrderService {
         let order = self.repo.find(id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
         policy::require_owner_or_admin(actor, order.customer_id, "سفارش یافت نشد")?;
         Ok(order)
+    }
+}
+
+/// Window end for a new payment attempt: `now + window`, never shorter than an already open window, and never
+/// more than `window` past the price-lock expiry (re-initiating cannot hold stock indefinitely). Pure; unit-tested.
+pub fn payment_window_end(now: DateTime<Utc>, existing: Option<DateTime<Utc>>, lock_expires_at: DateTime<Utc>, window: Duration) -> DateTime<Utc> {
+    let wanted = existing.map_or(now + window, |e| e.max(now + window));
+    wanted.min(lock_expires_at + window)
+}
+
+fn payable_from(state: &super::repository::OrderStateRow) -> PayableOrder {
+    PayableOrder {
+        order_id: state.id,
+        customer_id: state.customer_id,
+        total_tomans: state.total_tomans,
+        customer_phone: state.customer_phone.clone(),
+        price_lock_expires_at: state.price_lock_expires_at,
+        payment_window_ends_at: state.payment_window_ends_at,
+    }
+}
+
+/// Owner-only access for payment (admins do not pay on a customer's behalf); others see "not found".
+fn check_payable(actor: &Principal, state: &super::repository::OrderStateRow, now: DateTime<Utc>) -> Result<(), AppError> {
+    if state.customer_id != Some(actor.user_id) {
+        return Err(AppError::NotFound("سفارش یافت نشد".into()));
+    }
+    match OrderStatus::from_db(&state.status).ok_or(AppError::Internal)? {
+        OrderStatus::PriceLocked | OrderStatus::PaymentPending => {}
+        OrderStatus::Paid => return Err(AppError::Conflict("این سفارش قبلاً پرداخت شده است".into())),
+        _ => return Err(AppError::Conflict("این سفارش در وضعیت فعلی قابل پرداخت نیست".into())),
+    }
+    if state.price_lock_expires_at <= now {
+        return Err(AppError::Conflict("مهلت قفل قیمت این سفارش تمام شده است؛ لطفاً دوباره سفارش دهید".into()));
+    }
+    Ok(())
+}
+
+#[async_trait]
+impl OrderPayments for OrderService {
+    async fn payable(&self, actor: &Principal, order_id: Uuid, now: DateTime<Utc>) -> Result<PayableOrder, AppError> {
+        let mut conn = self.repo.pool().acquire().await?;
+        let state = OrderRepository::read_state(&mut conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        check_payable(actor, &state, now)?;
+        Ok(payable_from(&state))
+    }
+
+    async fn open_payment_window(
+        &self,
+        conn: &mut PgConnection,
+        actor: &Principal,
+        order_id: Uuid,
+        window: Duration,
+        settle_grace: Duration,
+        now: DateTime<Utc>,
+    ) -> Result<PayableOrder, AppError> {
+        let state = OrderRepository::lock_state(conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        check_payable(actor, &state, now)?;
+        let until = payment_window_end(now, state.payment_window_ends_at, state.price_lock_expires_at, window);
+        let reservation_id = state.reservation_id.ok_or_else(|| AppError::Conflict("این سفارش رزرو موجودی ندارد".into()))?;
+        self.reservations.extend(conn, reservation_id, until + settle_grace).await.map_err(|e| hold_error(e, &[]))?;
+        OrderRepository::open_payment_window(conn, order_id, until, now).await?;
+        Ok(PayableOrder { payment_window_ends_at: Some(until), ..payable_from(&state) })
+    }
+
+    async fn settleability(&self, conn: &mut PgConnection, order_id: Uuid) -> Result<Settleability, AppError> {
+        let state = OrderRepository::read_state(conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        let status = OrderStatus::from_db(&state.status).ok_or(AppError::Internal)?;
+        match status {
+            OrderStatus::Paid => Ok(Settleability::AlreadyPaid { payment_ref: state.payment_ref }),
+            OrderStatus::PriceLocked | OrderStatus::PaymentPending => {
+                let Some(rid) = state.reservation_id else {
+                    return Ok(Settleability::Unfulfillable { reason: "no_reservation".into() });
+                };
+                Ok(match self.reservations.check_committable(conn, rid).await {
+                    Ok(()) => Settleability::Payable,
+                    Err(HoldError::Shortfall { .. }) => Settleability::Unfulfillable { reason: "stock_shortfall".into() },
+                    Err(HoldError::NotHeld { status }) => Settleability::Unfulfillable { reason: format!("reservation_{}", status.to_lowercase()) },
+                    Err(e) => return Err(e.into()),
+                })
+            }
+            other => Ok(Settleability::Closed { status: other.as_db().to_string() }),
+        }
+    }
+
+    async fn settle_paid(&self, conn: &mut PgConnection, order_id: Uuid, payment_ref: Uuid, now: DateTime<Utc>) -> Result<SettleOutcome, AppError> {
+        let state = OrderRepository::lock_state(conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        let status = OrderStatus::from_db(&state.status).ok_or(AppError::Internal)?;
+        match status {
+            OrderStatus::Paid if state.payment_ref == Some(payment_ref) => return Ok(SettleOutcome::Paid),
+            OrderStatus::Paid => return Ok(SettleOutcome::PaidByOther),
+            OrderStatus::PriceLocked | OrderStatus::PaymentPending => {}
+            other => return Ok(SettleOutcome::Unfulfillable { reason: format!("order_{}", other.as_db().to_lowercase()) }),
+        }
+        let committed = match state.reservation_id {
+            Some(rid) => self.reservations.commit(conn, rid).await,
+            None => Err(HoldError::NotHeld { status: "MISSING".into() }),
+        };
+        match committed {
+            Ok(()) => {
+                OrderRepository::mark_paid(conn, order_id, payment_ref, now).await?;
+                let payload = OrderPaidV1 { order_id, payment_ref, total_tomans: state.total_tomans, reservation_id: state.reservation_id, paid_at: now };
+                let ev = NewOutboxEvent::new("ordering", order_id, "order_paid", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
+                outbox::enqueue(conn, &ev).await?;
+                Ok(SettleOutcome::Paid)
+            }
+            Err(HoldError::Store(_)) => Err(AppError::Internal),
+            Err(e) => {
+                // Money arrived but the stock cannot be delivered: record the debt, free whatever is still held.
+                let reason = match e {
+                    HoldError::Shortfall { .. } => "stock_shortfall".to_string(),
+                    HoldError::NotHeld { status } => format!("reservation_{}", status.to_lowercase()),
+                    _ => "unfulfillable".to_string(),
+                };
+                if let Some(rid) = state.reservation_id {
+                    self.reservations.release(conn, rid, ReleaseReason::Cancelled).await?;
+                }
+                OrderRepository::mark_refund_pending(conn, order_id, payment_ref, &reason, now).await?;
+                let payload = OrderRefundPendingV1 { order_id, payment_ref, previous_status: status, reason: reason.clone(), total_tomans: state.total_tomans, detected_at: now };
+                let ev = NewOutboxEvent::new("ordering", order_id, "order_refund_pending", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
+                outbox::enqueue(conn, &ev).await?;
+                Ok(SettleOutcome::Unfulfillable { reason })
+            }
+        }
+    }
+
+    async fn cancel_unfulfillable(&self, conn: &mut PgConnection, order_id: Uuid, reason: &str, now: DateTime<Utc>) -> Result<(), AppError> {
+        let state = OrderRepository::lock_state(conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        let status = OrderStatus::from_db(&state.status).ok_or(AppError::Internal)?;
+        if !status.is_open() {
+            return Ok(());
+        }
+        OrderRepository::close(conn, order_id, OrderStatus::Cancelled, reason, now).await?;
+        if let Some(rid) = state.reservation_id {
+            self.reservations.release(conn, rid, ReleaseReason::Cancelled).await?;
+        }
+        let payload = OrderCancelledV1 {
+            order_id,
+            cancelled_by: Uuid::nil(),
+            previous_status: status,
+            reservation_id: state.reservation_id,
+            cancelled_at: now,
+            reason: Some(reason.to_string()),
+        };
+        let ev = NewOutboxEvent::new("ordering", order_id, "order_cancelled", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
+        outbox::enqueue(conn, &ev).await?;
+        Ok(())
+    }
+
+    async fn close_payment_window(&self, conn: &mut PgConnection, order_id: Uuid, now: DateTime<Utc>) -> Result<(), AppError> {
+        let state = OrderRepository::lock_state(conn, order_id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        if state.status == OrderStatus::PaymentPending.as_db() {
+            OrderRepository::set_status(conn, order_id, OrderStatus::PriceLocked, now).await?;
+        }
+        Ok(())
     }
 }
 
@@ -330,6 +493,21 @@ mod tests {
         assert!(matches!(price_lines(&unknown, &[q.clone()]), Err(AppError::Unprocessable(_))));
         let too_many = cmd(vec![OrderLineRequest { offer_id: q.offer_id, quantity: 2 }]);
         assert!(matches!(price_lines(&too_many, &[q]), Err(AppError::Unprocessable(_))));
+    }
+
+    #[test]
+    fn payment_window_is_bounded_by_the_price_lock() {
+        let now = Utc::now();
+        let w = Duration::minutes(20);
+        // Fresh window: now + 20 min.
+        assert_eq!(payment_window_end(now, None, now + Duration::minutes(25), w), now + w);
+        // Re-initiating never shortens an open window.
+        let open = now + Duration::minutes(30);
+        assert_eq!(payment_window_end(now, Some(open), now + Duration::minutes(25), w), open);
+        // Never more than `window` past the lock expiry.
+        let lock = now + Duration::minutes(2);
+        assert_eq!(payment_window_end(now, None, lock, w), now + w);
+        assert_eq!(payment_window_end(now + Duration::minutes(10), Some(now + w), lock, w), lock + w);
     }
 
     #[test]

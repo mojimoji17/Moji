@@ -162,6 +162,29 @@ impl StockReservations for InventoryService {
         outbox::enqueue(conn, &event(reservation_id, "reservation_committed", &payload)?).await?;
         Ok(())
     }
+
+    async fn extend(&self, conn: &mut PgConnection, reservation_id: Uuid, until: DateTime<Utc>) -> Result<(), HoldError> {
+        if InventoryRepository::extend(conn, reservation_id, until).await? {
+            return Ok(());
+        }
+        let status = InventoryRepository::lock_reservation(conn, reservation_id).await?.map(|r| r.status).unwrap_or_else(|| "MISSING".into());
+        Err(HoldError::NotHeld { status })
+    }
+
+    async fn check_committable(&self, conn: &mut PgConnection, reservation_id: Uuid) -> Result<(), HoldError> {
+        let (status, expires_at, lines) =
+            InventoryRepository::commit_preview(conn, reservation_id).await?.ok_or(HoldError::NotHeld { status: "MISSING".into() })?;
+        match status.as_str() {
+            "COMMITTED" => return Ok(()),
+            "HELD" if expires_at > Utc::now() => {}
+            "HELD" => return Err(HoldError::NotHeld { status: "EXPIRED".into() }),
+            other => return Err(HoldError::NotHeld { status: other.to_string() }),
+        }
+        match lines.into_iter().find(|(_, qty, on_hand)| on_hand < qty) {
+            Some((offer_id, requested, on_hand)) => Err(HoldError::Shortfall { offer_id, on_hand, requested }),
+            None => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]

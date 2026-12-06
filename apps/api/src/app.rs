@@ -21,6 +21,9 @@ use crate::domains::inventory::{repository::InventoryRepository, service::Invent
 use crate::domains::decision::service::DecisionService;
 use crate::domains::knowledge::service::KnowledgeService;
 use crate::domains::order::{repository::OrderRepository, service::OrderService};
+use crate::domains::payment::checkout::{repository::PaymentRepository, service::{PaymentCheckoutService, PaymentSettings}};
+use crate::domains::payment::gateway::zarinpal::{ZarinpalConfig, ZarinpalGateway};
+use crate::domains::payment::gateway::PaymentGateway;
 use crate::domains::payment::service::PaymentService;
 use crate::domains::project::service::ProjectService;
 use crate::domains::seller_ingestion::service::SellerIngestionService;
@@ -120,15 +123,57 @@ impl IdentityRuntime {
     }
 }
 
+/// Payment building blocks resolved from configuration.
+#[derive(Clone)]
+pub struct PaymentRuntime {
+    pub gateway: Option<Arc<dyn PaymentGateway>>,
+    pub settings: PaymentSettings,
+}
+
+impl PaymentRuntime {
+    pub fn disabled() -> Self {
+        Self { gateway: None, settings: PaymentSettings::default() }
+    }
+
+    pub fn from_config(cfg: &crate::config::PaymentsConfig) -> Result<Self, String> {
+        let settings = PaymentSettings {
+            callback_url: cfg.callback_url.clone(),
+            window: chrono::Duration::minutes(cfg.window_minutes),
+            settle_grace: chrono::Duration::minutes(cfg.settle_grace_minutes),
+            max_attempts_per_order: cfg.max_attempts_per_order,
+        };
+        let gateway: Option<Arc<dyn PaymentGateway>> = match (cfg.provider.as_str(), &cfg.zarinpal_merchant_id) {
+            ("zarinpal", Some(merchant_id)) => Some(Arc::new(
+                ZarinpalGateway::new(ZarinpalConfig {
+                    merchant_id: merchant_id.clone(),
+                    api_base: cfg.zarinpal_api_base.clone(),
+                    startpay_base: cfg.zarinpal_startpay_base.clone(),
+                })
+                .map_err(|e| e.to_string())?,
+            )),
+            _ => {
+                tracing::warn!("card payments disabled (PAYMENT_PROVIDER=disabled or no merchant id)");
+                None
+            }
+        };
+        Ok(Self { gateway, settings })
+    }
+}
+
 pub struct Services {
     pub inventory: Arc<InventoryService>,
     pub catalog: Arc<CatalogService>,
     pub orders: Arc<OrderService>,
+    pub payments: Arc<PaymentCheckoutService>,
     pub identity: Arc<IdentityService>,
     pub tokens: Arc<TokenService>,
 }
 
 pub fn build_services(pool: &PgPool, price_lock_minutes: i64, identity: IdentityRuntime) -> Services {
+    build_services_with(pool, price_lock_minutes, identity, PaymentRuntime::disabled())
+}
+
+pub fn build_services_with(pool: &PgPool, price_lock_minutes: i64, identity: IdentityRuntime, payment: PaymentRuntime) -> Services {
     let inventory = Arc::new(InventoryService::new(InventoryRepository::new(pool.clone())));
     let catalog = Arc::new(CatalogService::new(CatalogRepository::new(pool.clone()), inventory.clone()));
     let orders = Arc::new(OrderService::new(OrderRepository::new(pool.clone()), catalog.clone(), inventory.clone(), price_lock_minutes));
@@ -139,7 +184,8 @@ pub fn build_services(pool: &PgPool, price_lock_minutes: i64, identity: Identity
         identity.webauthn,
         identity.settings,
     ));
-    Services { inventory, catalog, orders, identity: identity_service, tokens: identity.tokens }
+    let payments = Arc::new(PaymentCheckoutService::new(PaymentRepository::new(pool.clone()), orders.clone(), payment.gateway, payment.settings));
+    Services { inventory, catalog, orders, payments, identity: identity_service, tokens: identity.tokens }
 }
 
 async fn readiness(State(infra): State<Infra>) -> (StatusCode, Json<serde_json::Value>) {
@@ -199,6 +245,9 @@ pub fn build_router(infra: Infra, services: Services) -> Router {
         .route("/api/v1/orders", post(domains::order::handler::place_order_handler).with_state(services.orders.clone()))
         .route("/api/v1/orders/:id", get(domains::order::handler::get_order_handler).with_state(services.orders.clone()))
         .route("/api/v1/orders/:id/cancel", post(domains::order::handler::cancel_order_handler).with_state(services.orders))
+        // Payments (persistent, idempotent, verify-before-capture; ADR-0006)
+        .route("/api/v1/orders/:id/payments", post(domains::payment::checkout::handler::initiate_payment_handler).with_state(services.payments.clone()))
+        .route("/api/v1/payments/:provider/return", post(domains::payment::checkout::handler::gateway_return_handler).with_state(services.payments))
         // Decision & intelligence engines (stateless computation)
         .route("/api/v1/decisions/evaluate", post(domains::decision::handler::evaluate_decision).with_state(Arc::new(DecisionService::new())))
         .route("/api/v1/trust/sellers/:id", get(domains::trust::handler::get_seller_trust).with_state(Arc::new(TrustService::new())))

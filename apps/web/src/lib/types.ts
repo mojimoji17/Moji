@@ -181,6 +181,39 @@ export const OrderCreationResultSchema = z.object({
 });
 export type OrderCreationResult = z.infer<typeof OrderCreationResultSchema>;
 
+// Card payments (redirect gateway, server-verified; ADR-0006)
+export const PaymentInitiatedSchema = z.object({
+  attempt_id: z.string().uuid(),
+  order_id: z.string().uuid(),
+  provider: z.string(),
+  redirect_url: z.string().url(),
+  amount_tomans: z.number(),
+  window_ends_at: z.string(),
+});
+export type PaymentInitiated = z.infer<typeof PaymentInitiatedSchema>;
+
+export const PaymentStatusSchema = z.enum([
+  "PENDING",
+  "VERIFYING",
+  "CAPTURED",
+  "REFUND_REQUIRED",
+  "NOT_VERIFIED",
+  "FAILED",
+  "EXPIRED",
+]);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const PaymentResultSchema = z.object({
+  attempt_id: z.string().uuid(),
+  order_id: z.string().uuid(),
+  status: PaymentStatusSchema,
+  amount_tomans: z.number(),
+  ref_id: z.string().nullable().optional(),
+  card_pan_masked: z.string().nullable().optional(),
+  message: z.string(),
+});
+export type PaymentResult = z.infer<typeof PaymentResultSchema>;
+
 export const ProblemDetailsSchema = z.object({
   type: z.string().optional(),
   status: z.number(),

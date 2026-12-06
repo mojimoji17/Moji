@@ -105,4 +105,12 @@ pub trait StockReservations: Send + Sync {
 
     /// Converts the hold into a sale (on_hand and reserved both decrease). Idempotent for COMMITTED.
     async fn commit(&self, conn: &mut PgConnection, reservation_id: Uuid) -> Result<(), HoldError>;
+
+    /// Keeps a HELD reservation alive until at least `until` (never shortens it). Used while the buyer is
+    /// at the payment gateway, so stock cannot be released under a payment in flight.
+    async fn extend(&self, conn: &mut PgConnection, reservation_id: Uuid, until: DateTime<Utc>) -> Result<(), HoldError>;
+
+    /// Read-only: would `commit` succeed now? Lets Payment decide *before* capturing money whether the
+    /// order can still take it (an unverified gateway payment is returned to the buyer by the bank).
+    async fn check_committable(&self, conn: &mut PgConnection, reservation_id: Uuid) -> Result<(), HoldError>;
 }

@@ -19,6 +19,75 @@ pub struct AppConfig {
     pub app_env: AppEnv,
     pub cors_allowed_origins: Vec<String>,
     pub identity: IdentityConfig,
+    pub payments: PaymentsConfig,
+}
+
+/// Card payments. `PAYMENT_PROVIDER=zarinpal` (default) or `disabled`. The merchant id is a secret.
+#[derive(Clone)]
+pub struct PaymentsConfig {
+    pub provider: String,
+    pub zarinpal_merchant_id: Option<String>,
+    pub zarinpal_api_base: String,
+    pub zarinpal_startpay_base: Option<String>,
+    pub callback_url: String,
+    pub window_minutes: i64,
+    pub settle_grace_minutes: i64,
+    pub max_attempts_per_order: i64,
+    pub reconcile_interval: Duration,
+}
+
+impl std::fmt::Debug for PaymentsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaymentsConfig")
+            .field("provider", &self.provider)
+            .field("zarinpal_merchant_id", &self.zarinpal_merchant_id.as_ref().map(|_| "<redacted>"))
+            .field("zarinpal_api_base", &self.zarinpal_api_base)
+            .field("callback_url", &self.callback_url)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PaymentsConfig {
+    pub fn from_env(env: AppEnv) -> Result<Self, ConfigError> {
+        let prod = env == AppEnv::Production;
+        let provider = std::env::var("PAYMENT_PROVIDER").unwrap_or_else(|_| "zarinpal".into());
+        if !matches!(provider.as_str(), "zarinpal" | "disabled") {
+            return Err(ConfigError::Invalid("PAYMENT_PROVIDER", provider));
+        }
+        let sandbox: bool = parsed("ZARINPAL_SANDBOX", !prod)?;
+        if prod && sandbox && provider == "zarinpal" {
+            return Err(ConfigError::Invalid("ZARINPAL_SANDBOX", "sandbox is not allowed in production".into()));
+        }
+        let merchant = secret("ZARINPAL_MERCHANT_ID", "ZARINPAL_MERCHANT_ID_FILE")?;
+        let merchant = match merchant {
+            Some(m) if m.len() == 36 => Some(m),
+            Some(_) => return Err(ConfigError::Invalid("ZARINPAL_MERCHANT_ID", "must be the 36-character merchant code".into())),
+            // The sandbox accepts any well-formed merchant code.
+            None if sandbox => Some("00000000-0000-0000-0000-000000000000".into()),
+            None if prod && provider == "zarinpal" => return Err(ConfigError::Missing("ZARINPAL_MERCHANT_ID (or ZARINPAL_MERCHANT_ID_FILE)")),
+            None => None,
+        };
+        let default_base = if sandbox { crate::domains::payment::gateway::zarinpal::SANDBOX_API } else { crate::domains::payment::gateway::zarinpal::LIVE_API };
+        let callback_url = std::env::var("PAYMENT_CALLBACK_URL").unwrap_or_else(|_| "http://localhost:3000/checkout/return".into());
+        if prod && !callback_url.starts_with("https://") {
+            return Err(ConfigError::Invalid("PAYMENT_CALLBACK_URL", "must be https in production".into()));
+        }
+        let window_minutes: i64 = parsed("PAYMENT_WINDOW_MINUTES", 20)?;
+        if !(5..=60).contains(&window_minutes) {
+            return Err(ConfigError::Invalid("PAYMENT_WINDOW_MINUTES", "must be between 5 and 60".into()));
+        }
+        Ok(Self {
+            provider,
+            zarinpal_merchant_id: merchant,
+            zarinpal_api_base: optional("ZARINPAL_API_BASE").unwrap_or_else(|| default_base.into()),
+            zarinpal_startpay_base: optional("ZARINPAL_STARTPAY_BASE"),
+            callback_url,
+            window_minutes,
+            settle_grace_minutes: parsed("PAYMENT_SETTLE_GRACE_MINUTES", 10)?,
+            max_attempts_per_order: parsed("PAYMENT_MAX_ATTEMPTS_PER_ORDER", 5)?,
+            reconcile_interval: Duration::from_secs(parsed("PAYMENT_RECONCILE_INTERVAL_SECONDS", 15u64)?.max(1)),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +251,7 @@ impl AppConfig {
             app_env,
             cors_allowed_origins,
             identity: IdentityConfig::from_env(app_env)?,
+            payments: PaymentsConfig::from_env(app_env)?,
             host: std::env::var("APP_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
             port: parsed("APP_PORT", 8080u16)?,
             database_url: required("DATABASE_URL")?,

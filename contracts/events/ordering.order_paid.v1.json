@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/ordering.order_paid.v1.json",
+  "title": "commerce.ordering.order_paid.v1",
+  "description": "The order is paid; its reservation was committed (sold) in the same transaction.",
+  "type": "object",
+  "required": [
+    "order_id",
+    "payment_ref",
+    "total_tomans",
+    "reservation_id",
+    "paid_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_ref": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "total_tomans": {
+      "type": "integer"
+    },
+    "reservation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "paid_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

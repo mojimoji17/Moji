@@ -24,6 +24,8 @@ struct OrderRow {
     price_locked_at: DateTime<Utc>,
     price_lock_expires_at: DateTime<Utc>,
     reservation_id: Option<Uuid>,
+    payment_window_ends_at: Option<DateTime<Utc>>,
+    paid_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
 
@@ -35,7 +37,14 @@ pub struct OrderStateRow {
     pub status: String,
     pub reservation_id: Option<Uuid>,
     pub price_lock_expires_at: DateTime<Utc>,
+    pub payment_window_ends_at: Option<DateTime<Utc>>,
+    pub payment_ref: Option<Uuid>,
+    pub total_tomans: i64,
+    pub customer_phone: String,
 }
+
+const STATE_COLUMNS: &str =
+    "id, customer_id, status, reservation_id, price_lock_expires_at, payment_window_ends_at, payment_ref, total_tomans, customer_phone";
 
 #[derive(sqlx::FromRow)]
 struct LineRow {
@@ -109,7 +118,8 @@ impl OrderRepository {
     pub async fn find(&self, id: Uuid) -> Result<Option<Order>, sqlx::Error> {
         let Some(row) = sqlx::query_as::<_, OrderRow>(
             "SELECT id, customer_id, status, customer_phone, shipping_province, shipping_city, delivery_address,
-                    subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, reservation_id, created_at
+                    subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, reservation_id,
+                    payment_window_ends_at, paid_at, created_at
                FROM ordering.orders WHERE id = $1",
         )
         .bind(id)
@@ -152,17 +162,74 @@ impl OrderRepository {
             total_tomans: row.total_tomans,
             price_lock: PriceLock { locked_at: row.price_locked_at, expires_at: row.price_lock_expires_at, policy: PRICE_LOCK_POLICY.into() },
             reservation_id: row.reservation_id,
+            payment_window_ends_at: row.payment_window_ends_at,
+            paid_at: row.paid_at,
             created_at: row.created_at,
         }))
     }
 
     pub async fn lock_state(conn: &mut PgConnection, id: Uuid) -> Result<Option<OrderStateRow>, sqlx::Error> {
-        sqlx::query_as::<_, OrderStateRow>(
-            "SELECT id, customer_id, status, reservation_id, price_lock_expires_at FROM ordering.orders WHERE id = $1 FOR UPDATE",
+        sqlx::query_as::<_, OrderStateRow>(&format!("SELECT {STATE_COLUMNS} FROM ordering.orders WHERE id = $1 FOR UPDATE"))
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+    }
+
+    /// Unlocked snapshot of the state (read-only checks).
+    pub async fn read_state(conn: &mut PgConnection, id: Uuid) -> Result<Option<OrderStateRow>, sqlx::Error> {
+        sqlx::query_as::<_, OrderStateRow>(&format!("SELECT {STATE_COLUMNS} FROM ordering.orders WHERE id = $1"))
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+    }
+
+    pub async fn open_payment_window(conn: &mut PgConnection, id: Uuid, until: DateTime<Utc>, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE ordering.orders SET status = 'PAYMENT_PENDING', payment_window_ends_at = $2, updated_at = $3, version = version + 1
+              WHERE id = $1",
         )
         .bind(id)
-        .fetch_optional(conn)
-        .await
+        .bind(until)
+        .bind(at)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn set_status(conn: &mut PgConnection, id: Uuid, status: OrderStatus, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE ordering.orders SET status = $2, updated_at = $3, version = version + 1 WHERE id = $1")
+            .bind(id)
+            .bind(status.as_db())
+            .bind(at)
+            .execute(conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn mark_paid(conn: &mut PgConnection, id: Uuid, payment_ref: Uuid, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE ordering.orders SET status = 'PAID', paid_at = $3, payment_ref = $2, updated_at = $3, version = version + 1 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(payment_ref)
+        .bind(at)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn mark_refund_pending(conn: &mut PgConnection, id: Uuid, payment_ref: Uuid, reason: &str, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE ordering.orders SET status = 'REFUND_PENDING', payment_ref = $2, close_reason = $3, updated_at = $4, version = version + 1
+              WHERE id = $1",
+        )
+        .bind(id)
+        .bind(payment_ref)
+        .bind(reason)
+        .bind(at)
+        .execute(conn)
+        .await?;
+        Ok(())
     }
 
     pub async fn close(conn: &mut PgConnection, id: Uuid, status: OrderStatus, reason: &str, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
@@ -180,11 +247,14 @@ impl OrderRepository {
 
     /// One price-locked order whose lock has elapsed, skipping rows other replicas hold.
     pub async fn claim_lock_expired(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<Option<OrderStateRow>, sqlx::Error> {
-        sqlx::query_as::<_, OrderStateRow>(
-            "SELECT id, customer_id, status, reservation_id, price_lock_expires_at FROM ordering.orders
-              WHERE status = 'PRICE_LOCKED' AND price_lock_expires_at <= $1
-              ORDER BY price_lock_expires_at LIMIT 1 FOR UPDATE SKIP LOCKED",
-        )
+        // PAYMENT_PENDING belongs to Payment (its reconciler closes windows). The second clause is only a
+        // backstop so an order can never stay pending forever if that owner fails.
+        sqlx::query_as::<_, OrderStateRow>(&format!(
+            "SELECT {STATE_COLUMNS} FROM ordering.orders
+              WHERE (status = 'PRICE_LOCKED' AND price_lock_expires_at <= $1)
+                 OR (status = 'PAYMENT_PENDING' AND payment_window_ends_at <= $1 - interval '1 hour')
+              ORDER BY price_lock_expires_at LIMIT 1 FOR UPDATE SKIP LOCKED"
+        ))
         .bind(now)
         .fetch_optional(conn)
         .await

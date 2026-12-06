@@ -2,11 +2,11 @@ use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing::info;
 
-use commerce_api::app::{build_router, build_services, IdentityRuntime, Infra};
+use commerce_api::app::{build_router, build_services_with, IdentityRuntime, Infra, PaymentRuntime};
 use commerce_api::config::AppConfig;
 use commerce_api::infra::{db, messaging};
 use commerce_api::telemetry;
-use commerce_api::workers::{ExpirySweeper, OutboxRelay, OutboxRelayConfig};
+use commerce_api::workers::{ExpirySweeper, OutboxRelay, OutboxRelayConfig, PaymentReconciler};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -23,6 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     telemetry::init_telemetry();
     let config = AppConfig::from_env()?;
     let identity = IdentityRuntime::from_config(&config.identity)?;
+    let payment = PaymentRuntime::from_config(&config.payments)?;
 
     let pool = db::connect(&config.database_url, config.database_max_connections).await?;
     db::migrate(&pool).await?;
@@ -43,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
     let relay_handle = tokio::spawn(relay.run(shutdown_rx.clone()));
 
-    let services = build_services(&pool, config.price_lock_minutes, identity);
+    let services = build_services_with(&pool, config.price_lock_minutes, identity, payment);
 
     // Housekeeping: expired OTP challenges, WebAuthn ceremonies and refresh tokens.
     let identity_service = services.identity.clone();
@@ -72,6 +73,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     };
     let sweeper_handle = tokio::spawn(sweeper.run(shutdown_rx.clone()));
 
+    // Payment reconciliation: settles buyers who never returned from the bank and retries uncertain verifications.
+    let reconciler = PaymentReconciler { payments: services.payments.clone(), interval: config.payments.reconcile_interval, batch: 100 };
+    let reconciler_handle = tokio::spawn(reconciler.run(shutdown_rx.clone()));
+
     let app = build_router(
         Infra { pool: pool.clone(), nats: Some(nats), allowed_origins: config.cors_allowed_origins.clone() },
         services,
@@ -89,6 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _ = relay_handle.await;
     let _ = purge_handle.await;
     let _ = sweeper_handle.await;
+    let _ = reconciler_handle.await;
     pool.close().await;
     Ok(())
 }
