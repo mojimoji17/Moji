@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/ordering.order_cancelled.v1.json",
+  "title": "commerce.ordering.order_cancelled.v1",
+  "description": "An open order was cancelled; its stock is released in the same transaction.",
+  "type": "object",
+  "required": [
+    "order_id",
+    "cancelled_by",
+    "previous_status",
+    "reservation_id",
+    "cancelled_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "cancelled_by": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_status": {
+      "type": "string",
+      "enum": [
+        "PRICE_LOCKED",
+        "PAYMENT_PENDING"
+      ]
+    },
+    "reservation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "cancelled_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

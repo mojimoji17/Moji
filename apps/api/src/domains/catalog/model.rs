@@ -12,14 +12,20 @@ pub struct Product {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+/// Offer read model: catalog facts merged with live stock from the Inventory contract.
+#[derive(Debug, Clone, Serialize)]
 pub struct Offer {
     pub id: Uuid,
     pub product_id: Uuid,
     pub seller_id: Uuid,
     pub product_title: String,
     pub price_tomans: i64,
+    /// Seller-declared on-hand quantity.
     pub stock_quantity: i32,
+    /// Units held by unpaid orders (price-locked checkouts).
+    pub reserved_quantity: i32,
+    /// What a new buyer can take now: `max(stock_quantity - reserved_quantity, 0)`.
+    pub available_quantity: i32,
     pub version: i64,
     pub price_updated_at: DateTime<Utc>,
     pub stock_verified_at: DateTime<Utc>,

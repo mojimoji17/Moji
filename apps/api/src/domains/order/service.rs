@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::model::*;
 use super::repository::{OrderRepository, PRICE_LOCK_POLICY};
 use crate::domains::catalog::contract::{OfferQuote, PriceBook};
+use crate::domains::inventory::contract::{HoldError, HoldLine, ReleaseReason, StockReservations};
 use crate::domains::identity::model::Principal;
 use crate::domains::identity::policy;
 use crate::error::AppError;
@@ -25,7 +26,21 @@ pub struct PlaceOrderOutcome {
 pub struct OrderService {
     repo: OrderRepository,
     price_book: Arc<dyn PriceBook>,
+    reservations: Arc<dyn StockReservations>,
     price_lock: Duration,
+}
+
+/// Translates an inventory refusal into a buyer-facing message using the quoted titles.
+fn hold_error(e: HoldError, quotes: &[OrderLine]) -> AppError {
+    let title = |id: Uuid| quotes.iter().find(|l| l.offer_id == id).map(|l| l.title.clone()).unwrap_or_else(|| id.to_string());
+    match e {
+        HoldError::Insufficient { offer_id, available, requested } => AppError::Unprocessable(format!(
+            "موجودی «{}» کافی نیست (قابل خرید: {available}، درخواستی: {requested})",
+            title(offer_id)
+        )),
+        HoldError::UnknownOffer(offer_id) => AppError::Unprocessable(format!("موجودی «{}» در انبار ثبت نشده است", title(offer_id))),
+        other => other.into(),
+    }
 }
 
 /// Pure validation and normalization; no I/O. Unit-tested.
@@ -97,8 +112,13 @@ pub fn price_lines(cmd: &PlaceOrderCommand, quotes: &[OfferQuote]) -> Result<(Ve
 }
 
 impl OrderService {
-    pub fn new(repo: OrderRepository, price_book: Arc<dyn PriceBook>, price_lock_minutes: i64) -> Self {
-        Self { repo, price_book, price_lock: Duration::minutes(price_lock_minutes) }
+    pub fn new(
+        repo: OrderRepository,
+        price_book: Arc<dyn PriceBook>,
+        reservations: Arc<dyn StockReservations>,
+        price_lock_minutes: i64,
+    ) -> Self {
+        Self { repo, price_book, reservations, price_lock: Duration::minutes(price_lock_minutes) }
     }
 
     /// Places an order exactly once per Idempotency-Key.
@@ -147,9 +167,23 @@ impl OrderService {
             return Ok(PlaceOrderOutcome { status, body, replayed: true });
         }
 
+        // 4. Hold stock in the SAME transaction: the order and its hold commit or vanish together.
+        //    Concurrent duplicates are already serialized by the idempotency claim above, so a retry can
+        //    never hold twice; competing buyers are serialized by the stock row locks.
         let now = Utc::now();
+        let order_id = Uuid::new_v4();
+        let expires_at = now + self.price_lock;
+        let hold_lines: Vec<HoldLine> = lines.iter().map(|l| HoldLine { offer_id: l.offer_id, quantity: l.quantity }).collect();
+        let reservation_id = match self.reservations.hold(&mut tx, &format!("ordering.order:{order_id}"), &hold_lines, expires_at).await {
+            Ok(id) => id,
+            Err(e) => {
+                tx.rollback().await?;
+                return Err(hold_error(e, &lines));
+            }
+        };
+
         let order = Order {
-            id: Uuid::new_v4(),
+            id: order_id,
             customer_id: Some(actor.user_id),
             status: OrderStatus::PriceLocked,
             customer_phone: cmd.customer_phone.clone(),
@@ -161,7 +195,8 @@ impl OrderService {
             lines,
             subtotal_tomans: subtotal,
             total_tomans: subtotal, // shipping & fees are added by Fulfillment/Pricing in later slices
-            price_lock: PriceLock { locked_at: now, expires_at: now + self.price_lock, policy: PRICE_LOCK_POLICY.into() },
+            price_lock: PriceLock { locked_at: now, expires_at, policy: PRICE_LOCK_POLICY.into() },
+            reservation_id: Some(reservation_id),
             created_at: now,
         };
 
@@ -185,6 +220,61 @@ impl OrderService {
         tx.commit().await?;
 
         Ok(PlaceOrderOutcome { status: 201, body, replayed: false })
+    }
+
+    /// Cancels an open order and returns its stock, atomically. Idempotent: cancelling a cancelled order
+    /// returns it unchanged. Orders past payment cannot be cancelled here (refunds/disputes own that path).
+    pub async fn cancel_order(&self, actor: &Principal, id: Uuid) -> Result<Order, AppError> {
+        let mut tx = self.repo.pool().begin().await?;
+        let state = OrderRepository::lock_state(&mut tx, id).await?.ok_or_else(|| AppError::NotFound("سفارش یافت نشد".into()))?;
+        policy::require_owner_or_admin(actor, state.customer_id, "سفارش یافت نشد")?;
+        let status = OrderStatus::from_db(&state.status).ok_or(AppError::Internal)?;
+        if status == OrderStatus::Cancelled {
+            tx.rollback().await?;
+            return self.get_order(actor, id).await;
+        }
+        if !status.is_open() {
+            return Err(AppError::Conflict("این سفارش در وضعیت فعلی قابل لغو نیست".into()));
+        }
+        let now = Utc::now();
+        OrderRepository::close(&mut tx, id, OrderStatus::Cancelled, "cancelled_by_customer", now).await?;
+        if let Some(rid) = state.reservation_id {
+            self.reservations.release(&mut tx, rid, ReleaseReason::Cancelled).await?;
+        }
+        let payload = OrderCancelledV1 { order_id: id, cancelled_by: actor.user_id, previous_status: status, reservation_id: state.reservation_id, cancelled_at: now };
+        let event = NewOutboxEvent::new("ordering", id, "order_cancelled", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
+        outbox::enqueue(&mut tx, &event).await?;
+        tx.commit().await?;
+        self.get_order(actor, id).await
+    }
+
+    /// Expires price-locked orders whose lock elapsed and returns their stock, one order per transaction
+    /// (`SKIP LOCKED`: safe with several replicas). Returns how many orders were expired.
+    pub async fn expire_due(&self, max: usize) -> Result<usize, AppError> {
+        let mut done = 0;
+        while done < max {
+            let mut tx = self.repo.pool().begin().await?;
+            let now = Utc::now();
+            let Some(state) = OrderRepository::claim_lock_expired(&mut tx, now).await? else {
+                tx.rollback().await?;
+                break;
+            };
+            OrderRepository::close(&mut tx, state.id, OrderStatus::PriceLockExpired, "price_lock_expired", now).await?;
+            if let Some(rid) = state.reservation_id {
+                self.reservations.release(&mut tx, rid, ReleaseReason::Expired).await?;
+            }
+            let payload = OrderPriceLockExpiredV1 {
+                order_id: state.id,
+                reservation_id: state.reservation_id,
+                price_lock_expires_at: state.price_lock_expires_at,
+                expired_at: now,
+            };
+            let event = NewOutboxEvent::new("ordering", state.id, "order_price_lock_expired", 1, serde_json::to_value(payload).map_err(|_| AppError::Internal)?);
+            outbox::enqueue(&mut tx, &event).await?;
+            tx.commit().await?;
+            done += 1;
+        }
+        Ok(done)
     }
 
     pub async fn get_order(&self, actor: &Principal, id: Uuid) -> Result<Order, AppError> {

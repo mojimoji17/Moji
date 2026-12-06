@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/inventory.reservation_committed.v1.json",
+  "title": "commerce.inventory.reservation_committed.v1",
+  "description": "A hold became a sale: on-hand and reserved both decrease.",
+  "type": "object",
+  "required": [
+    "reservation_id",
+    "holder_ref",
+    "lines",
+    "committed_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "holder_ref": {
+      "type": "string"
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "offer_id",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "committed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

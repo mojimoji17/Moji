@@ -23,7 +23,18 @@ struct OrderRow {
     total_tomans: i64,
     price_locked_at: DateTime<Utc>,
     price_lock_expires_at: DateTime<Utc>,
+    reservation_id: Option<Uuid>,
     created_at: DateTime<Utc>,
+}
+
+/// Minimal locked view used for state transitions.
+#[derive(Debug, sqlx::FromRow)]
+pub struct OrderStateRow {
+    pub id: Uuid,
+    pub customer_id: Option<Uuid>,
+    pub status: String,
+    pub reservation_id: Option<Uuid>,
+    pub price_lock_expires_at: DateTime<Utc>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -53,8 +64,9 @@ impl OrderRepository {
     pub async fn insert(conn: &mut PgConnection, order: &Order, idempotency_key: &str) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO ordering.orders (id, customer_id, customer_phone, shipping_province, shipping_city, delivery_address,
-                status, subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, idempotency_key, created_at, updated_at)
-             VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)",
+                status, subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, idempotency_key, created_at, updated_at,
+                reservation_id)
+             VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$14)",
         )
         .bind(order.id)
         .bind(&order.customer_phone)
@@ -69,6 +81,7 @@ impl OrderRepository {
         .bind(idempotency_key)
         .bind(order.created_at)
         .bind(order.customer_id)
+        .bind(order.reservation_id)
         .execute(&mut *conn)
         .await?;
 
@@ -96,7 +109,7 @@ impl OrderRepository {
     pub async fn find(&self, id: Uuid) -> Result<Option<Order>, sqlx::Error> {
         let Some(row) = sqlx::query_as::<_, OrderRow>(
             "SELECT id, customer_id, status, customer_phone, shipping_province, shipping_city, delivery_address,
-                    subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, created_at
+                    subtotal_tomans, total_tomans, price_locked_at, price_lock_expires_at, reservation_id, created_at
                FROM ordering.orders WHERE id = $1",
         )
         .bind(id)
@@ -138,7 +151,42 @@ impl OrderRepository {
             subtotal_tomans: row.subtotal_tomans,
             total_tomans: row.total_tomans,
             price_lock: PriceLock { locked_at: row.price_locked_at, expires_at: row.price_lock_expires_at, policy: PRICE_LOCK_POLICY.into() },
+            reservation_id: row.reservation_id,
             created_at: row.created_at,
         }))
+    }
+
+    pub async fn lock_state(conn: &mut PgConnection, id: Uuid) -> Result<Option<OrderStateRow>, sqlx::Error> {
+        sqlx::query_as::<_, OrderStateRow>(
+            "SELECT id, customer_id, status, reservation_id, price_lock_expires_at FROM ordering.orders WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+    }
+
+    pub async fn close(conn: &mut PgConnection, id: Uuid, status: OrderStatus, reason: &str, at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE ordering.orders SET status = $2, close_reason = $3, closed_at = $4, updated_at = $4, version = version + 1 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(status.as_db())
+        .bind(reason)
+        .bind(at)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    /// One price-locked order whose lock has elapsed, skipping rows other replicas hold.
+    pub async fn claim_lock_expired(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<Option<OrderStateRow>, sqlx::Error> {
+        sqlx::query_as::<_, OrderStateRow>(
+            "SELECT id, customer_id, status, reservation_id, price_lock_expires_at FROM ordering.orders
+              WHERE status = 'PRICE_LOCKED' AND price_lock_expires_at <= $1
+              ORDER BY price_lock_expires_at LIMIT 1 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(now)
+        .fetch_optional(conn)
+        .await
     }
 }

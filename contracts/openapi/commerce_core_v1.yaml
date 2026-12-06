@@ -1,8 +1,11 @@
 openapi: 3.1.0
 info:
   title: Commerce OS Iran — Catalog & Ordering API
-  version: 1.0.0
-  description: Persistent catalog offers and idempotent, price-locked orders. Errors use RFC 9457 (application/problem+json).
+  version: 1.1.0
+  description: |
+    Persistent catalog offers and idempotent, price-locked orders with inventory reservation.
+    Placing an order holds its stock until payment, cancellation or price-lock expiry (ADR-0005).
+    Errors use RFC 9457 (application/problem+json).
 servers:
   - url: http://localhost:8080
 paths:
@@ -33,7 +36,10 @@ paths:
   /api/v1/catalog/products/{product_id}/offers/{seller_id}:
     put:
       summary: Create or update a seller offer (idempotent by nature)
-      description: Writes price history and emits offer_price_changed / offer_stock_changed only when values change.
+      description: |
+        Writes price history and emits offer_price_changed / offer_stock_changed only when values change.
+        `stock_quantity` is the seller-declared on-hand figure (owned by the Inventory context). It may be set below
+        units already reserved by buyers; that is accepted and recorded as `inventory.stock_shortfall_detected`.
       parameters:
         - { name: product_id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: seller_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -57,14 +63,26 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursor, in: query, schema: { type: string }, description: Opaque next_cursor from the previous page }
       responses:
-        "200": { description: "{ items: Offer[], next_cursor: string | null }" }
+        "200":
+          description: "{ items: Offer[], next_cursor: string | null }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Offer" } }
+                  next_cursor: { type: [string, "null"] }
   /api/v1/catalog/offers/{id}:
     get:
       summary: Get an offer
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "200": { description: Offer }
+        "200":
+          description: Offer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Offer" }
         "404": { $ref: "#/components/responses/Problem" }
   /api/v1/orders:
     post:
@@ -73,6 +91,8 @@ paths:
         Prices are read from the catalog server-side; clients never send prices.
         Same Idempotency-Key + same body ⇒ the original 201 response is replayed with `Idempotent-Replayed: true`.
         Same key + different body ⇒ 422.
+        Stock is reserved atomically with the order (all lines or none) until `price_lock.expires_at`;
+        insufficient free stock ⇒ 422 naming the line. Concurrent buyers can never take the same last unit.
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 255 } }
       requestBody:
@@ -110,7 +130,38 @@ paths:
       responses:
         "200": { description: Order }
         "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/orders/{id}/cancel:
+    post:
+      summary: Cancel an open order and release its reserved stock
+      description: |
+        Owner or admin only (others get 404). Allowed while PRICE_LOCKED or PAYMENT_PENDING.
+        Naturally idempotent: cancelling a CANCELLED order returns it unchanged (200).
+        Emits ordering.order_cancelled and inventory.reservation_released in the same transaction.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: The cancelled order }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
 components:
+  schemas:
+    Offer:
+      type: object
+      required: [id, product_id, seller_id, product_title, price_tomans, stock_quantity, reserved_quantity, available_quantity, version]
+      properties:
+        id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        seller_id: { type: string, format: uuid }
+        product_title: { type: string }
+        price_tomans: { type: integer }
+        stock_quantity: { type: integer, description: Seller-declared on-hand units }
+        reserved_quantity: { type: integer, description: Units held by unpaid, price-locked orders }
+        available_quantity: { type: integer, description: "max(stock_quantity - reserved_quantity, 0)" }
+        version: { type: integer }
+        price_updated_at: { type: string, format: date-time }
+        stock_verified_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
   responses:
     Problem:
       description: RFC 9457 problem

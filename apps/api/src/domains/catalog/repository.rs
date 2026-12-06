@@ -3,7 +3,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::contract::OfferQuote;
-use super::model::{CreateProductCommand, Offer, Product};
+use super::model::{CreateProductCommand, Product};
 use crate::shared::pagination::Cursor;
 
 /// Catalog-specific repository (no generic repository by design).
@@ -13,14 +13,27 @@ pub struct CatalogRepository {
 }
 
 const OFFER_SELECT: &str = "SELECT o.id, o.product_id, o.seller_id, p.title AS product_title, o.price_tomans,
-        o.stock_quantity, o.version, o.price_updated_at, o.stock_verified_at, o.created_at
+        o.version, o.price_updated_at, o.stock_verified_at, o.created_at
    FROM catalog.offers o JOIN catalog.products p ON p.id = o.product_id";
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct OfferState {
     pub id: Uuid,
     pub price_tomans: i64,
-    pub stock_quantity: i32,
+}
+
+/// Catalog-owned columns of an offer (stock lives in the Inventory context).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct OfferRow {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub seller_id: Uuid,
+    pub product_title: String,
+    pub price_tomans: i64,
+    pub version: i64,
+    pub price_updated_at: DateTime<Utc>,
+    pub stock_verified_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
 }
 
 impl CatalogRepository {
@@ -62,7 +75,7 @@ impl CatalogRepository {
         seller_id: Uuid,
     ) -> Result<Option<OfferState>, sqlx::Error> {
         sqlx::query_as::<_, OfferState>(
-            "SELECT id, price_tomans, stock_quantity FROM catalog.offers
+            "SELECT id, price_tomans FROM catalog.offers
               WHERE product_id = $1 AND seller_id = $2 FOR UPDATE",
         )
         .bind(product_id)
@@ -77,19 +90,17 @@ impl CatalogRepository {
         product_id: Uuid,
         seller_id: Uuid,
         price: i64,
-        stock: i32,
         now: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO catalog.offers (id, product_id, seller_id, price_tomans, stock_quantity,
+            "INSERT INTO catalog.offers (id, product_id, seller_id, price_tomans,
                                          price_updated_at, stock_verified_at, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $6)",
+             VALUES ($1, $2, $3, $4, $5, $5, $5, $5)",
         )
         .bind(id)
         .bind(product_id)
         .bind(seller_id)
         .bind(price)
-        .bind(stock)
         .bind(now)
         .execute(conn)
         .await?;
@@ -100,20 +111,18 @@ impl CatalogRepository {
         conn: &mut PgConnection,
         id: Uuid,
         price: i64,
-        stock: i32,
         price_changed: bool,
         now: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE catalog.offers
-                SET price_tomans = $2, stock_quantity = $3, version = version + 1,
-                    price_updated_at = CASE WHEN $4 THEN $5 ELSE price_updated_at END,
-                    stock_verified_at = $5, updated_at = $5
+                SET price_tomans = $2, version = version + 1,
+                    price_updated_at = CASE WHEN $3 THEN $4 ELSE price_updated_at END,
+                    stock_verified_at = $4, updated_at = $4
               WHERE id = $1",
         )
         .bind(id)
         .bind(price)
-        .bind(stock)
         .bind(price_changed)
         .bind(now)
         .execute(conn)
@@ -131,18 +140,18 @@ impl CatalogRepository {
         Ok(())
     }
 
-    pub async fn find_offer(&self, id: Uuid) -> Result<Option<Offer>, sqlx::Error> {
-        sqlx::query_as::<_, Offer>(&format!("{OFFER_SELECT} WHERE o.id = $1"))
+    pub async fn find_offer(&self, id: Uuid) -> Result<Option<OfferRow>, sqlx::Error> {
+        sqlx::query_as::<_, OfferRow>(&format!("{OFFER_SELECT} WHERE o.id = $1"))
             .bind(id)
             .fetch_optional(&self.pool)
             .await
     }
 
     /// Keyset pagination on (created_at, id): O(limit) regardless of page depth.
-    pub async fn list_offers(&self, after: Option<Cursor>, limit: i64) -> Result<Vec<Offer>, sqlx::Error> {
+    pub async fn list_offers(&self, after: Option<Cursor>, limit: i64) -> Result<Vec<OfferRow>, sqlx::Error> {
         match after {
             Some(c) => {
-                sqlx::query_as::<_, Offer>(&format!(
+                sqlx::query_as::<_, OfferRow>(&format!(
                     "{OFFER_SELECT} WHERE (o.created_at, o.id) > ($1, $2) ORDER BY o.created_at, o.id LIMIT $3"
                 ))
                 .bind(c.created_at)
@@ -152,7 +161,7 @@ impl CatalogRepository {
                 .await
             }
             None => {
-                sqlx::query_as::<_, Offer>(&format!("{OFFER_SELECT} ORDER BY o.created_at, o.id LIMIT $1"))
+                sqlx::query_as::<_, OfferRow>(&format!("{OFFER_SELECT} ORDER BY o.created_at, o.id LIMIT $1"))
                     .bind(limit)
                     .fetch_all(&self.pool)
                     .await
@@ -161,8 +170,8 @@ impl CatalogRepository {
     }
 
     pub async fn quotes(&self, offer_ids: &[Uuid]) -> Result<Vec<OfferQuote>, sqlx::Error> {
-        let rows: Vec<(Uuid, Uuid, Uuid, String, i64, i32, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT o.id, o.product_id, o.seller_id, p.title, o.price_tomans, o.stock_quantity, o.price_updated_at
+        let rows: Vec<(Uuid, Uuid, Uuid, String, i64, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT o.id, o.product_id, o.seller_id, p.title, o.price_tomans, o.price_updated_at
                FROM catalog.offers o JOIN catalog.products p ON p.id = o.product_id
               WHERE o.id = ANY($1)",
         )
@@ -171,13 +180,13 @@ impl CatalogRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(offer_id, product_id, seller_id, title, price, qty, at)| OfferQuote {
+            .map(|(offer_id, product_id, seller_id, title, price, at)| OfferQuote {
                 offer_id,
                 product_id,
                 seller_id,
                 title,
                 unit_price_tomans: price,
-                available_quantity: qty,
+                available_quantity: 0, // filled from the Inventory contract by the service
                 price_updated_at: at,
             })
             .collect())

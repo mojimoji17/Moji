@@ -9,6 +9,7 @@ import {
   IngestionBatchSummary,
   InstallmentSimulationResponse,
   OrderCreationResultSchema,
+  OrderSchema,
   ProblemDetailsSchema,
 } from "./types";
 
@@ -273,6 +274,7 @@ export async function fetchCompatibilityReport(categories: string[]): Promise<Co
 import {
   StructuredIntent,
   OrderCreationResult,
+  Order,
 } from "./types";
 
 export async function parseNaturalIntent(
@@ -364,6 +366,26 @@ export async function placeOrder(
     throw new ApiError(res.status, problem.success ? problem.data.detail : "ثبت سفارش ناموفق بود.");
   }
   return OrderCreationResultSchema.parse(body);
+}
+
+/**
+ * Cancels an open (price-locked) order; its reserved stock returns to sale immediately.
+ * Repeating the call is safe: the server returns the already-cancelled order.
+ */
+export async function cancelOrder(orderId: string): Promise<Order> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/orders/${encodeURIComponent(orderId)}/cancel`, { method: "POST" });
+  } catch {
+    throw new ApiError(0, "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const problem = ProblemDetailsSchema.safeParse(body);
+    if (res.status === 401) throw new ApiError(401, "برای لغو سفارش ابتدا وارد حساب کاربری شوید.");
+    throw new ApiError(res.status, problem.success ? problem.data.detail : "لغو سفارش ناموفق بود.");
+  }
+  return OrderSchema.parse(body);
 }
 
 export async function fetchProjects(): Promise<CommerceProject[]> {

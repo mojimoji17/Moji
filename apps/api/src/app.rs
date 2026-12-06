@@ -17,6 +17,7 @@ use crate::domains::budget::service::BudgetService;
 use crate::domains::bundle::service::BundleService;
 use crate::domains::catalog::{repository::CatalogRepository, service::CatalogService};
 use crate::domains::compatibility::service::CompatibilityService;
+use crate::domains::inventory::{repository::InventoryRepository, service::InventoryService};
 use crate::domains::decision::service::DecisionService;
 use crate::domains::knowledge::service::KnowledgeService;
 use crate::domains::order::{repository::OrderRepository, service::OrderService};
@@ -120,6 +121,7 @@ impl IdentityRuntime {
 }
 
 pub struct Services {
+    pub inventory: Arc<InventoryService>,
     pub catalog: Arc<CatalogService>,
     pub orders: Arc<OrderService>,
     pub identity: Arc<IdentityService>,
@@ -127,8 +129,9 @@ pub struct Services {
 }
 
 pub fn build_services(pool: &PgPool, price_lock_minutes: i64, identity: IdentityRuntime) -> Services {
-    let catalog = Arc::new(CatalogService::new(CatalogRepository::new(pool.clone())));
-    let orders = Arc::new(OrderService::new(OrderRepository::new(pool.clone()), catalog.clone(), price_lock_minutes));
+    let inventory = Arc::new(InventoryService::new(InventoryRepository::new(pool.clone())));
+    let catalog = Arc::new(CatalogService::new(CatalogRepository::new(pool.clone()), inventory.clone()));
+    let orders = Arc::new(OrderService::new(OrderRepository::new(pool.clone()), catalog.clone(), inventory.clone(), price_lock_minutes));
     let identity_service = Arc::new(IdentityService::new(
         pool.clone(),
         identity.tokens.clone(),
@@ -136,7 +139,7 @@ pub fn build_services(pool: &PgPool, price_lock_minutes: i64, identity: Identity
         identity.webauthn,
         identity.settings,
     ));
-    Services { catalog, orders, identity: identity_service, tokens: identity.tokens }
+    Services { inventory, catalog, orders, identity: identity_service, tokens: identity.tokens }
 }
 
 async fn readiness(State(infra): State<Infra>) -> (StatusCode, Json<serde_json::Value>) {
@@ -194,7 +197,8 @@ pub fn build_router(infra: Infra, services: Services) -> Router {
         .route("/api/v1/catalog/offers/:id", get(domains::catalog::handler::get_offer).with_state(services.catalog))
         // Ordering (persistent, idempotent, outbox)
         .route("/api/v1/orders", post(domains::order::handler::place_order_handler).with_state(services.orders.clone()))
-        .route("/api/v1/orders/:id", get(domains::order::handler::get_order_handler).with_state(services.orders))
+        .route("/api/v1/orders/:id", get(domains::order::handler::get_order_handler).with_state(services.orders.clone()))
+        .route("/api/v1/orders/:id/cancel", post(domains::order::handler::cancel_order_handler).with_state(services.orders))
         // Decision & intelligence engines (stateless computation)
         .route("/api/v1/decisions/evaluate", post(domains::decision::handler::evaluate_decision).with_state(Arc::new(DecisionService::new())))
         .route("/api/v1/trust/sellers/:id", get(domains::trust::handler::get_seller_trust).with_state(Arc::new(TrustService::new())))

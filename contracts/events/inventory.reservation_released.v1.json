@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/inventory.reservation_released.v1.json",
+  "title": "commerce.inventory.reservation_released.v1",
+  "description": "Held stock returned to sale. reason: cancelled | expired.",
+  "type": "object",
+  "required": [
+    "reservation_id",
+    "holder_ref",
+    "reason",
+    "lines",
+    "released_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "holder_ref": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "cancelled",
+        "expired"
+      ]
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "offer_id",
+          "quantity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "released_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

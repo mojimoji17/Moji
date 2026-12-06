@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { ApiError, placeOrder } from "../lib/api";
+import { ApiError, cancelOrder, placeOrder } from "../lib/api";
 import { BundleProposal, OrderCreationResult } from "../lib/types";
 
 interface CheckoutModalProps {
@@ -19,6 +19,8 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderCreationResult | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   // One key per checkout attempt: retries after a network error reuse it, so the order is never duplicated.
   const idempotencyKey = useRef<string>(crypto.randomUUID());
 
@@ -48,6 +50,23 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
     }
   };
 
+  const handleCancel = async () => {
+    if (!orderResult) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const order = await cancelOrder(orderResult.order.id);
+      setOrderResult({ ...orderResult, order });
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : "لغو سفارش ناموفق بود. دوباره تلاش کنید.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const isCancelled = orderResult?.order.status === "CANCELLED";
+  const isOpenOrder = orderResult?.order.status === "PRICE_LOCKED" || orderResult?.order.status === "PAYMENT_PENDING";
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
       <div className="relative w-full max-w-xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-6 text-slate-100 overflow-hidden">
@@ -64,11 +83,21 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
 
         {orderResult ? (
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-center">
-              <span className="text-3xl block mb-2">✅</span>
-              <h3 className="text-base font-bold text-emerald-300 mb-1">سفارش راه‌حل با موفقیت ثبت شد</h3>
-              <p className="text-xs text-slate-300">{orderResult.order.price_lock.policy}</p>
-            </div>
+            {isCancelled ? (
+              <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-600 text-center">
+                <h3 className="text-base font-bold text-slate-200 mb-1">سفارش لغو شد</h3>
+                <p className="text-xs text-slate-400">کالاهای رزروشده دوباره برای فروش آزاد شدند.</p>
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-center">
+                <span className="text-3xl block mb-2">✅</span>
+                <h3 className="text-base font-bold text-emerald-300 mb-1">سفارش راه‌حل با موفقیت ثبت شد</h3>
+                <p className="text-xs text-slate-300">{orderResult.order.price_lock.policy}</p>
+                <p className="text-xs text-emerald-200/90 mt-2">
+                  کالاها تا پایان مهلت قفل قیمت برای شما رزرو شده‌اند و به خریدار دیگری فروخته نمی‌شوند.
+                </p>
+              </div>
+            )}
 
             <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
@@ -82,7 +111,7 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
                 </div>
               ))}
               <div className="flex justify-between text-slate-400">
-                <span>قفل قیمت تا:</span>
+                <span>{isCancelled ? "قفل قیمت (لغوشده) تا:" : "رزرو و قفل قیمت تا:"}</span>
                 <span>{new Date(orderResult.order.price_lock.expires_at).toLocaleTimeString("fa-IR")}</span>
               </div>
               <div className="flex justify-between border-t border-slate-800 pt-2 font-bold">
@@ -93,7 +122,22 @@ export function CheckoutModal({ bundle, isOpen, onClose }: CheckoutModalProps) {
               </div>
             </div>
 
+            {cancelError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
+                {cancelError}
+              </div>
+            )}
+
             <div className="flex justify-end gap-3 pt-3">
+              {isOpenOrder && (
+                <button
+                  onClick={handleCancel}
+                  disabled={cancelling}
+                  className="w-full py-2.5 bg-rose-900/60 hover:bg-rose-800/70 disabled:opacity-60 rounded-xl text-xs font-semibold text-rose-100 transition-colors"
+                >
+                  {cancelling ? "در حال لغو…" : "لغو سفارش و آزادسازی رزرو"}
+                </button>
+              )}
               <button
                 onClick={onClose}
                 className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-colors"

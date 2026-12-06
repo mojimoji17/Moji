@@ -39,3 +39,12 @@ pub async fn get_order_handler(
 ) -> AppResult<Json<Order>> {
     Ok(Json(service.get_order(&actor, id).await?))
 }
+
+/// Cancelling is a state transition, naturally idempotent: repeating it returns the cancelled order.
+pub async fn cancel_order_handler(
+    State(service): State<Arc<OrderService>>,
+    AuthUser(actor): AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(service.cancel_order(&actor, id).await?))
+}

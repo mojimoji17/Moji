@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub outbox_batch_size: i64,
     pub outbox_max_attempts: i32,
     pub price_lock_minutes: i64,
+    pub expiry_sweep_interval: Duration,
+    pub reservation_backstop_grace_secs: i64,
     pub app_env: AppEnv,
     pub cors_allowed_origins: Vec<String>,
     pub identity: IdentityConfig,
@@ -190,6 +192,8 @@ impl AppConfig {
             outbox_batch_size: parsed("OUTBOX_BATCH_SIZE", 100i64)?,
             outbox_max_attempts: parsed("OUTBOX_MAX_ATTEMPTS", 12i32)?,
             price_lock_minutes: parsed("PRICE_LOCK_MINUTES", 30i64)?,
+            expiry_sweep_interval: Duration::from_secs(parsed("EXPIRY_SWEEP_INTERVAL_SECONDS", 15u64)?.max(1)),
+            reservation_backstop_grace_secs: parsed("RESERVATION_BACKSTOP_GRACE_SECONDS", 120i64)?,
         })
     }
 }

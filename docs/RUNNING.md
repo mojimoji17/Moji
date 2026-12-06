@@ -1,4 +1,4 @@
-# Running the platform (v3.7.0+)
+# Running the platform (v3.8.0+)
 
 ```bash
 cp .env.example .env
@@ -14,8 +14,12 @@ Sign in at `http://localhost:3000/login`. With `SMS_PROVIDER=log` the one-time c
 Set `BOOTSTRAP_ADMIN_PHONE` to make your own number admin on first sign-in, then grant sellers with
 `POST /api/v1/identity/users/{id}/roles` `{"role":"seller","seller_id":"…"}`.
 
-Persistent today: **Identity**, **Catalog** and **Ordering** (schema per bounded context, idempotent customer-scoped
-orders priced from the catalog, transactional outbox relayed to NATS JetStream).
+Persistent today: **Identity**, **Catalog**, **Inventory** and **Ordering** (schema per bounded context, idempotent
+customer-scoped orders priced from the catalog, stock reserved with the order and released on cancel or price-lock
+expiry, transactional outbox relayed to NATS JetStream).
+
+Background workers in the API process: outbox relay, identity cleanup, and the expiry sweeper
+(`EXPIRY_SWEEP_INTERVAL_SECONDS`, default 15; `RESERVATION_BACKSTOP_GRACE_SECONDS`, default 120).
 
 ## Production checklist (Identity)
 
@@ -26,4 +30,5 @@ orders priced from the catalog, transactional outbox relayed to NATS JetStream).
 - Key rotation: generate a new key, deploy it with the old public key in `JWT_PREVIOUS_PUBLIC_KEYS` for ≥ access-token TTL.
 
 References: `docs/architecture/decisions/ADR-0003-persistence-and-event-backbone.md`,
-`docs/architecture/decisions/ADR-0004-identity-and-access.md`, `contracts/openapi/`, `contracts/events/`.
+`docs/architecture/decisions/ADR-0004-identity-and-access.md`,
+`docs/architecture/decisions/ADR-0005-inventory-reservation.md`, `contracts/openapi/`, `contracts/events/`.

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/inventory.stock_shortfall_detected.v1.json",
+  "title": "commerce.inventory.stock_shortfall_detected.v1",
+  "description": "A seller declared less on-hand stock than buyers already hold. Consumed by Trust and operations.",
+  "type": "object",
+  "required": [
+    "offer_id",
+    "on_hand",
+    "reserved",
+    "shortfall",
+    "detected_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "offer_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "on_hand": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reserved": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "shortfall": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "detected_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

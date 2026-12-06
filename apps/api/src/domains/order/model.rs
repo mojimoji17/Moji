@@ -104,7 +104,18 @@ pub struct Order {
     pub subtotal_tomans: i64,
     pub total_tomans: i64,
     pub price_lock: PriceLock,
+    /// Inventory hold backing this order (identity reference to the Inventory context).
+    /// Held until payment commits it, the customer cancels, or the price lock expires.
+    #[serde(default)]
+    pub reservation_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+}
+
+impl OrderStatus {
+    /// States in which the order still holds stock and may be cancelled by its owner.
+    pub fn is_open(&self) -> bool {
+        matches!(self, OrderStatus::PriceLocked | OrderStatus::PaymentPending)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,4 +134,23 @@ pub struct OrderPlacedV1 {
     pub shipping_province: String,
     pub price_lock_expires_at: DateTime<Utc>,
     pub placed_at: DateTime<Utc>,
+}
+
+/// Event payload: `commerce.ordering.order_cancelled.v1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderCancelledV1 {
+    pub order_id: Uuid,
+    pub cancelled_by: Uuid,
+    pub previous_status: OrderStatus,
+    pub reservation_id: Option<Uuid>,
+    pub cancelled_at: DateTime<Utc>,
+}
+
+/// Event payload: `commerce.ordering.order_price_lock_expired.v1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrderPriceLockExpiredV1 {
+    pub order_id: Uuid,
+    pub reservation_id: Option<Uuid>,
+    pub price_lock_expires_at: DateTime<Utc>,
+    pub expired_at: DateTime<Utc>,
 }

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerce-os.ir/events/ordering.order_price_lock_expired.v1.json",
+  "title": "commerce.ordering.order_price_lock_expired.v1",
+  "description": "A price-locked order passed its deadline unpaid; its stock is released in the same transaction.",
+  "type": "object",
+  "required": [
+    "order_id",
+    "reservation_id",
+    "price_lock_expires_at",
+    "expired_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reservation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "price_lock_expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expired_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

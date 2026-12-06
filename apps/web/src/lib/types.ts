@@ -170,6 +170,7 @@ export const OrderSchema = z.object({
   subtotal_tomans: z.number(),
   total_tomans: z.number(),
   price_lock: PriceLockSchema,
+  reservation_id: z.string().uuid().nullable().optional(),
   created_at: z.string(),
 });
 export type Order = z.infer<typeof OrderSchema>;

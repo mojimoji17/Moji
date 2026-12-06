@@ -6,7 +6,7 @@ use commerce_api::app::{build_router, build_services, IdentityRuntime, Infra};
 use commerce_api::config::AppConfig;
 use commerce_api::infra::{db, messaging};
 use commerce_api::telemetry;
-use commerce_api::workers::{OutboxRelay, OutboxRelayConfig};
+use commerce_api::workers::{ExpirySweeper, OutboxRelay, OutboxRelayConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -62,6 +62,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     });
 
+    // Price-lock expiry: closes elapsed orders and returns their reserved stock.
+    let sweeper = ExpirySweeper {
+        orders: services.orders.clone(),
+        inventory: services.inventory.clone(),
+        interval: config.expiry_sweep_interval,
+        batch: 200,
+        backstop_grace: chrono::Duration::seconds(config.reservation_backstop_grace_secs),
+    };
+    let sweeper_handle = tokio::spawn(sweeper.run(shutdown_rx.clone()));
+
     let app = build_router(
         Infra { pool: pool.clone(), nats: Some(nats), allowed_origins: config.cors_allowed_origins.clone() },
         services,
@@ -78,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _ = shutdown_tx.send(true);
     let _ = relay_handle.await;
     let _ = purge_handle.await;
+    let _ = sweeper_handle.await;
     pool.close().await;
     Ok(())
 }
